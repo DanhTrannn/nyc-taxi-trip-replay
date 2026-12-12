@@ -50,12 +50,14 @@ The ClickHouse database is now `wiki`, and Flink displays the live job as `wikip
    docker compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
    CREATE USER IF NOT EXISTS wiki_admin HOST LOCAL;
    GRANT ALL ON wiki.* TO wiki_admin;
-   GRANT SYSTEM MERGES ON *.* TO wiki_admin;
    GRANT INSERT ON wiki.wiki_events TO flink_writer;
    GRANT INSERT ON wiki.wiki_metrics_1m TO flink_writer;
+   GRANT SELECT(wiki, window_start) ON wiki.wiki_metrics_1m TO flink_writer;
    RENAME DATABASE smoke TO wiki;
    SQL
    ```
+
+   Existing accounts keep their previously assigned grants when this migration runs.
 
 3. Run `make up` and resume from the savepoint with the original topic. Run `make grafana-up` with the existing Grafana credentials to apply the new reader grant and dashboard configuration. The Flink operator UIDs and Kafka consumer group IDs are preserved.
 
