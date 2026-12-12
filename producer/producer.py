@@ -107,7 +107,7 @@ def run(args: argparse.Namespace, stop: threading.Event) -> int:
     producer = Producer(
         {
             "bootstrap.servers": args.bootstrap_servers,
-            "enable.idempotence": False,
+            "enable.idempotence": True,
             "acks": "all",
             "message.timeout.ms": 15000,
         }

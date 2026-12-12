@@ -233,10 +233,13 @@ def test_uncertain_first_publish_and_rejected_reconnect(
     def fail(*_args):
         raise TimeoutError
 
+    def create_producer(options):
+        assert options["enable.idempotence"] is True
+        assert options["acks"] == "all"
+        return object()
+
     monkeypatch.setenv("WIKIMEDIA_CONTACT", "ops@example.invalid")
-    monkeypatch.setitem(
-        sys.modules, "confluent_kafka", SimpleNamespace(Producer=lambda _opts: object())
-    )
+    monkeypatch.setitem(sys.modules, "confluent_kafka", SimpleNamespace(Producer=create_producer))
     monkeypatch.setattr(producer.urllib.request, "urlopen", connect)
     monkeypatch.setattr(producer, "publish_with_ack", fail)
     monkeypatch.setattr(stop, "wait", lambda _timeout: False)
