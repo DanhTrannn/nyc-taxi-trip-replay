@@ -10,10 +10,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Java / Maven build output
-target/
-*.class
-
 # Local runtime output
 *.log
 /checkpoints/
@@ -21,7 +17,6 @@ target/
 # Legacy local harnesses, fixtures, and acceptance evidence
 /tests/*.py
 /tests/*.sh
-**/src/test/
 /fixtures/
 /evidence/
 /LEARNING_TRACKER.md

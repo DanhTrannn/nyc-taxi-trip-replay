@@ -64,7 +64,6 @@ services:
         python.client.executable: /opt/pyflink/venv/bin/python3
         python.executable: /opt/pyflink/venv/bin/python3
       CLICKHOUSE_USER: flink_writer
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       CLICKHOUSE_URL: http://clickhouse:8123
     secrets:
       - pyflink_clickhouse_password
