@@ -16,7 +16,6 @@ from pyflink.java_gateway import get_gateway
 from http_insert import insert_with_retry
 from schema import FIELDS
 
-TABLES = {"wiki_events", "wiki_metrics_1m"}
 OUTPUT_TOPICS = {
     "wiki_events": "wiki-output-events",
     "wiki_metrics_1m": "wiki-output-minutes",
@@ -52,7 +51,7 @@ def add_kafka_output(stream, table: str, bootstrap: str, input_topic: str) -> No
 
 class WriteRows(MapFunction):
     def __init__(self, table, database="wiki"):
-        if table not in TABLES:
+        if table not in OUTPUT_TOPICS:
             raise ValueError("unknown ClickHouse table")
         self.table = table
         self.database = database
