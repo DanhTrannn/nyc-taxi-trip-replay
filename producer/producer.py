@@ -262,6 +262,9 @@ def run(args: argparse.Namespace, stop: threading.Event) -> int:
 
     published = 0
     rejected = 0
+    uncertain_deliveries = 0
+    reconnects_without_cursor = 0
+    reconnecting = False
     backoff = 1.0
     try:
         while not should_stop():
@@ -269,7 +272,15 @@ def run(args: argparse.Namespace, stop: threading.Event) -> int:
             resume_from = cursor.latest if cursor else None
             if resume_from is not None:
                 headers["Last-Event-ID"] = resume_from.encode("utf-8")
+            elif reconnecting:
+                reconnects_without_cursor += 1
+                LOGGER.warning(
+                    "SSE reconnect without an SSE cursor; edits may be missing; "
+                    "sse_reconnects_without_cursor=%d",
+                    reconnects_without_cursor,
+                )
             request = urllib.request.Request(stream_url, headers=headers)
+            reconnecting = True
             try:
                 with urllib.request.urlopen(request, timeout=timeout(15.0)) as response:
                     for frame_cursor, payload in iter_sse_frames(response, should_stop):
@@ -296,20 +307,28 @@ def run(args: argparse.Namespace, stop: threading.Event) -> int:
                         if args.max_events and published >= args.max_events:
                             return published
             except KafkaPublishError:
+                uncertain_deliveries += 1
                 if not cursor:
+                    LOGGER.warning("kafka_uncertain_deliveries=%d", uncertain_deliveries)
                     raise
                 LOGGER.warning(
-                    "Kafka delivery uncertain; reconnecting %s in %gs",
+                    "Kafka delivery uncertain; reconnecting %s in %gs; "
+                    "kafka_uncertain_deliveries=%d",
                     "from the last usable cursor"
                     if cursor.latest is not None
                     else "without an SSE cursor; an edit may be missing",
                     backoff,
+                    uncertain_deliveries,
                 )
             except urllib.error.HTTPError as error:
                 error.close()
                 if 400 <= error.code < 500 and error.code not in {408, 429}:
-                    request_type = "resume request" if resume_from is not None else "connection"
-                    raise RuntimeError(f"SSE {request_type} rejected (HTTP {error.code})") from None
+                    if resume_from is not None:
+                        raise RuntimeError(
+                            f"SSE resume request rejected (HTTP {error.code}); "
+                            "sse_resume_rejections=1"
+                        ) from None
+                    raise RuntimeError(f"SSE connection rejected (HTTP {error.code})") from None
                 if not stop.is_set():
                     LOGGER.warning("SSE HTTP %d; reconnecting in %gs", error.code, backoff)
             except (OSError, IncompleteRead) as error:

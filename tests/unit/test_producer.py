@@ -225,7 +225,7 @@ def test_uncertain_first_publish_and_rejected_reconnect(
 
     def connect(request, timeout):
         headers.append(request.get_header("Last-event-id"))
-        if len(headers) == 1:
+        if len(headers) <= 2:
             return nullcontext(["id: unacked\n", f"data: {json.dumps(edit())}\n", "\n"])
         raise HTTPError(request.full_url, 410, "Gone", {}, None)
 
@@ -239,8 +239,17 @@ def test_uncertain_first_publish_and_rejected_reconnect(
     monkeypatch.setattr(producer.urllib.request, "urlopen", connect)
     monkeypatch.setattr(producer, "publish_with_ack", fail)
     monkeypatch.setattr(stop, "wait", lambda _timeout: False)
-    with pytest.raises(RuntimeError, match=rejection):
+    with pytest.raises(RuntimeError, match=rejection) as failure:
         producer.run(args, stop)
-    assert headers == [saved.encode() if saved else None] * 2
+    assert headers == [saved.encode() if saved else None] * 3
     assert producer.load_cursor(args.cursor_file, args.stream_url, args.topic) == saved
     assert warning in caplog.text and "unacked" not in caplog.text
+    assert "kafka_uncertain_deliveries=1" in caplog.text
+    assert "kafka_uncertain_deliveries=2" in caplog.text
+    if saved is None:
+        assert "sse_reconnects_without_cursor=1" in caplog.text
+        assert "sse_reconnects_without_cursor=2" in caplog.text
+        assert "sse_resume_rejections" not in str(failure.value)
+    else:
+        assert "sse_reconnects_without_cursor" not in caplog.text
+        assert "sse_resume_rejections=1" in str(failure.value)
