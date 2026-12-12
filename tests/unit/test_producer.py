@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 
 import pytest
 
+from producer import cursor as cursor_store
 from producer import producer
 from schema import parse_event
 
@@ -87,22 +88,22 @@ def test_cursor_coalesces_saves_and_flushes_at_shutdown(tmp_path, monkeypatch):
     now = 100
     monkeypatch.setattr(producer.time, "monotonic", lambda: now)
     path = tmp_path / "cursor.json"
-    cursor = producer.Cursor(path, "stream", "topic")
+    cursor = cursor_store.Cursor(path, "stream", "topic")
     for index in range(20):
         cursor.latest = f"cursor-{index}"
         cursor.flush()
     assert not path.exists()
     now += 5
     cursor.flush()
-    assert producer.load_cursor(path, "stream", "topic") == "cursor-19"
+    assert cursor_store.load_cursor(path, "stream", "topic") == "cursor-19"
     cursor.latest = "end"
     cursor.flush(force=True)
-    assert producer.load_cursor(path, "stream", "topic") == "end"
+    assert cursor_store.load_cursor(path, "stream", "topic") == "end"
 
 
 @pytest.mark.parametrize("frame_cursor", ["A", None, "\x00"])
 def test_uncertain_ack_keeps_latest_cursor(tmp_path, monkeypatch, frame_cursor):
-    cursor = producer.Cursor(tmp_path / "cursor.json", "stream", "topic")
+    cursor = cursor_store.Cursor(tmp_path / "cursor.json", "stream", "topic")
     cursor.latest = "previous"
 
     def fail(*_args):
@@ -117,7 +118,7 @@ def test_uncertain_ack_keeps_latest_cursor(tmp_path, monkeypatch, frame_cursor):
 
 @pytest.mark.parametrize("frame_cursor", [None, "\x00"])
 def test_valid_edit_is_acknowledged_with_an_unusable_cursor(tmp_path, monkeypatch, frame_cursor):
-    cursor = producer.Cursor(tmp_path / "cursor.json", "stream", "topic")
+    cursor = cursor_store.Cursor(tmp_path / "cursor.json", "stream", "topic")
     cursor.latest = "previous"
     sent = []
 
@@ -137,7 +138,7 @@ def test_valid_edit_is_acknowledged_with_an_unusable_cursor(tmp_path, monkeypatc
 
 def test_dead_letter_write_failure_keeps_latest_cursor(tmp_path):
     path = tmp_path / "cursor.json"
-    cursor = producer.Cursor(path, "stream", "topic")
+    cursor = cursor_store.Cursor(path, "stream", "topic")
     cursor.latest = "previous"
     path.with_suffix(".dead-letter.jsonl").mkdir()
     with pytest.raises(RuntimeError, match="Could not persist SSE dead letter"):
@@ -190,7 +191,7 @@ def test_poison_frame_is_logged_and_incomplete_read_reconnects(tmp_path, monkeyp
         assert producer.run(args, stop) == 1
     assert last_event_ids == [None, b"poison"]
     assert sent == ["A"]
-    assert producer.load_cursor(path, args.stream_url, args.topic) == "finish"
+    assert cursor_store.load_cursor(path, args.stream_url, args.topic) == "finish"
     entry = json.loads(path.with_suffix(".dead-letter.jsonl").read_text())
     assert set(entry) == {"error_code", "observed_at"}
     assert entry["error_code"] == "invalid_json"
@@ -219,7 +220,7 @@ def test_uncertain_first_publish_and_rejected_reconnect(
         ack_timeout=1,
     )
     if saved:
-        producer.save_cursor(args.cursor_file, args.stream_url, args.topic, saved)
+        cursor_store.save_cursor(args.cursor_file, args.stream_url, args.topic, saved)
     stop = threading.Event()
     headers = []
 
@@ -242,7 +243,7 @@ def test_uncertain_first_publish_and_rejected_reconnect(
     with pytest.raises(RuntimeError, match=rejection) as failure:
         producer.run(args, stop)
     assert headers == [saved.encode() if saved else None] * 3
-    assert producer.load_cursor(args.cursor_file, args.stream_url, args.topic) == saved
+    assert cursor_store.load_cursor(args.cursor_file, args.stream_url, args.topic) == saved
     assert warning in caplog.text and "unacked" not in caplog.text
     assert "kafka_uncertain_deliveries=1" in caplog.text
     assert "kafka_uncertain_deliveries=2" in caplog.text

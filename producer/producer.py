@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterable, Iterator
-from datetime import datetime, timezone
+from collections.abc import Callable
 from fcntl import LOCK_EX, LOCK_NB, flock
 from http.client import IncompleteRead
 import json
@@ -10,158 +9,30 @@ import logging
 import math
 import os
 from pathlib import Path
-import re
 import signal
 import sys
-import tempfile
 import threading
 import time
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING
 import urllib.error
 import urllib.request
+
+if __package__:
+    from .cursor import Cursor, valid_cursor
+    from .events import iter_sse_frames, normalize_event, unique_object
+else:
+    from cursor import Cursor, valid_cursor
+    from events import iter_sse_frames, normalize_event, unique_object
 
 if TYPE_CHECKING:
     from confluent_kafka import Producer
 
 STREAM_URL = "https://stream.wikimedia.org/v2/stream/recentchange"
-EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-CURSOR_FLUSH_SECONDS = 5
 LOGGER = logging.getLogger(__name__)
 
 
 class KafkaPublishError(Exception):
     pass
-
-
-def iter_sse_frames(
-    lines: Iterable[str | bytes],
-    should_stop: Callable[[], bool] = lambda: False,
-) -> Iterator[tuple[str | None, str]]:
-    data = []
-    cursor = None
-    for line in lines:
-        if should_stop():
-            return
-        if isinstance(line, bytes):
-            line = line.decode("utf-8", errors="replace")
-        line = line.rstrip("\r\n")
-        if not line:
-            if data:
-                yield cursor, "\n".join(data)
-                data.clear()
-            cursor = None
-        elif line.startswith("data:"):
-            data.append(line[5:].removeprefix(" "))
-        elif line.startswith("id:"):
-            cursor = line[3:].removeprefix(" ")
-
-
-def valid_cursor(cursor: object) -> TypeGuard[str]:
-    return (
-        isinstance(cursor, str)
-        and bool(cursor)
-        and cursor.isprintable()
-        and not cursor[0].isspace()
-        and "\ufffd" not in cursor
-    )
-
-
-def load_cursor(path: Path, stream: str, topic: str) -> str | None:
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except ValueError:
-        raise ValueError("SSE cursor file is corrupt") from None
-    if not isinstance(state, dict) or not valid_cursor(state.get("id")):
-        raise ValueError("SSE cursor file is corrupt")
-    if state.get("stream") != stream or state.get("topic") != topic:
-        raise ValueError("SSE cursor belongs to a different stream or Kafka topic")
-    return state["id"]
-
-
-def save_cursor(path: Path, stream: str, topic: str, cursor: str) -> None:
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, prefix=path.name + ".", delete=False
-        ) as output:
-            temporary = Path(output.name)
-            json.dump({"stream": stream, "topic": topic, "id": cursor}, output)
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary, path)
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
-class Cursor:
-    def __init__(self, path: Path, stream: str, topic: str):
-        self.path = path
-        self.stream = stream
-        self.topic = topic
-        self.saved = self.latest = load_cursor(path, stream, topic)
-        self.flush_at = time.monotonic() + CURSOR_FLUSH_SECONDS
-
-    def flush(self, *, force: bool = False) -> None:
-        if self.latest is None or self.latest == self.saved:
-            return
-        if not force and time.monotonic() < self.flush_at:
-            return
-        try:
-            save_cursor(self.path, self.stream, self.topic, self.latest)
-        except OSError:
-            raise RuntimeError("Could not persist SSE cursor") from None
-        self.saved = self.latest
-        self.flush_at = time.monotonic() + CURSOR_FLUSH_SECONDS
-
-    def reject(self, reason: str, frame_cursor: str | None) -> None:
-        entry = {"error_code": reason, "observed_at": datetime.now(timezone.utc).isoformat()}
-        try:
-            with self.path.with_suffix(".dead-letter.jsonl").open("a", encoding="utf-8") as output:
-                output.write(json.dumps(entry) + "\n")
-                output.flush()
-                os.fsync(output.fileno())
-        except OSError:
-            raise RuntimeError("Could not persist SSE dead letter") from None
-        if valid_cursor(frame_cursor):
-            self.latest = frame_cursor
-
-
-def normalize_event(event: object) -> dict[str, str | int] | None:
-    if not isinstance(event, dict):
-        return None
-    wiki, namespace, event_type = event.get("wiki"), event.get("namespace"), event.get("type")
-    if wiki != "viwiki" or type(namespace) is not int or namespace != 0 or event_type != "edit":
-        return None
-    meta = event.get("meta")
-    if not isinstance(meta, dict) or meta.get("domain") == "canary":
-        return None
-    event_id = meta.get("id")
-    timestamp = event.get("timestamp")
-    if not isinstance(event_id, str) or not EVENT_ID.fullmatch(event_id):
-        return None
-    if type(timestamp) is not int or timestamp < 0:
-        return None
-    try:
-        utc_time = datetime.fromtimestamp(timestamp, timezone.utc)
-    except (OverflowError, OSError, ValueError):
-        return None
-    if not 1900 <= utc_time.year <= 2299:
-        return None
-    return dict(
-        event_id=event_id,
-        event_time=utc_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        wiki=wiki,
-        namespace=namespace,
-        type=event_type,
-    )
 
 
 def publish_with_ack(
@@ -184,15 +55,6 @@ def publish_with_ack(
         producer.poll(min(remaining, 0.2))
     if result["error"]:
         raise KafkaPublishError("Kafka delivery failed before ACK")
-
-
-def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate JSON key")
-        result[key] = value
-    return result
 
 
 def handle_frame(
