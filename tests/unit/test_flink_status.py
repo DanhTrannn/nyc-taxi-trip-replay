@@ -57,7 +57,7 @@ def test_one_stalled_subtask_is_reported_while_another_advances():
     ]
 
 
-def test_snapshot_reads_clickhouse_retries():
+def test_snapshot_reads_clickhouse_writer_metrics():
     base = "/jobs/test/vertices/writer"
     endpoint = base + "/subtasks/0/metrics"
     responses = {
@@ -68,10 +68,19 @@ def test_snapshot_reads_clickhouse_retries():
         "/jobs/test/checkpoints": {},
         "/jobs/test/metrics": [],
         base: {"subtasks": [{"subtask": 0, "attempt": 0}]},
-        endpoint: [{"id": "writer.clickhouse_retries"}],
-        endpoint + "?get=writer.clickhouse_retries": [
-            {"id": "writer.clickhouse_retries", "value": "2"}
+        endpoint: [
+            {"id": "writer.clickhouse_retries"},
+            {"id": "writer.clickhouse_inserts"},
+            {"id": "writer.clickhouse_insert_time_us"},
+        ],
+        endpoint + "?get=writer.clickhouse_insert_time_us%2C"
+        "writer.clickhouse_inserts%2Cwriter.clickhouse_retries": [
+            {"id": "writer.clickhouse_retries", "value": "2"},
+            {"id": "writer.clickhouse_inserts", "value": "3"},
+            {"id": "writer.clickhouse_insert_time_us", "value": "12500"},
         ],
     }
     result = observe_job(responses.__getitem__, "test")
     assert result["subtasks"][0]["metrics"]["clickhouse_retries"] == 2
+    assert result["subtasks"][0]["metrics"]["clickhouse_inserts"] == 3
+    assert result["subtasks"][0]["metrics"]["clickhouse_insert_time_us"] == 12500

@@ -30,18 +30,33 @@ python3 scripts/flink_status.py \
   --job-id "$JOB_ID"
 ```
 
-The command takes two samples five seconds apart. It reports job state, five counters by subtask attempt, records emitted by the source, Kafka backlog when Flink exposes it, the watermark, restart count, and the latest completed and restored checkpoints. Unavailable metrics appear as `null`. If the attempt changes or a counter resets between samples, take another sample before drawing conclusions about progress.
+The command takes two samples five seconds apart. It reports job state, counters by subtask attempt, records emitted by the source, Kafka backlog when Flink exposes it, the watermark, restart count, and the latest completed and restored checkpoints. Unavailable metrics appear as `null`. If the attempt changes or a counter resets between samples, take another sample before drawing conclusions about progress.
+
+For the HTTP writer, `clickhouse_inserts` counts rows passed to the retry loop, `clickhouse_retries` counts retries, and `clickhouse_insert_time_us` measures time spent in the loop including retry waits. Compare counters within the same attempt. SQL visibility also depends on processing before the writer and the observation interval.
 
 Add `--watch` to keep sampling. The script prints `ALERT future_events` to stderr when the counter increases or when a positive value first appears between samples from the same attempt. `future_events_delta` reports the observed increase and is `null` when the samples cannot be compared. Without `--watch`, the command returns exit code `3` on an observed increase or `2` if the job has stopped. If an alert fires, check the broker clock, the source timestamps, and the topic's timestamp configuration.
 
 | Observation | Meaning |
 | --- | --- |
 | `job_stopped` | The job has stopped. Check `job_state` and, for a failure, **Exceptions**. |
-| `kafka_backlog_without_source_progress` | Flink reports pending Kafka records and the source output count stayed flat between samples. Check the source task and the downstream writer. |
+| `kafka_backlog_without_source_progress` | At least one source subtask has pending Kafka records and its output count stayed flat. Check `stalled_source_subtasks` and the downstream writer. |
 | `waiting_for_input_no_observed_kafka_backlog` | The job is running, source output is flat, and Flink sees no pending records. The source may be quiet. |
 | `no_source_progress_backlog_unknown` | Source output is flat and the backlog metric is unavailable. Check Kafka and the producer. |
-| `input_advancing_without_watermark` | The source is emitting records. Check timestamps and filter counters for newer accepted events that could advance the watermark. |
+| `input_advancing_without_watermark` | The source is emitting records and the observed watermark stayed flat. Check timestamps and filter counters. |
+| `input_advancing_watermark_unavailable` | The source is emitting records and a watermark measurement is unavailable. Sample again before deciding whether window progress stalled. |
 | `watermark_advancing` | The watermark moved between samples. Compare it with the end of the minute you are checking. |
+
+### Track state and dead-letter growth
+
+Record the size and duration of completed checkpoints from the Flink UI or from `latest_completed_checkpoint` in the status command. Sample TaskManager memory and the producer's dead-letter file size alongside those readings.
+
+```sh
+docker stats --no-stream "$(docker compose ps -q taskmanager)"
+docker compose --profile producer-service exec -T producer-service \
+  wc -c /var/lib/wiki-producer/cursor.dead-letter.jsonl
+```
+
+The dead-letter file appears after the first rejected frame is recorded and grows with subsequent rejections. Compare bytes over the same observation period. Review retention before clearing the file.
 
 <a id="doi-soat-clickhouse"></a>
 

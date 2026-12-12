@@ -2,6 +2,7 @@ import base64
 from functools import partial
 import json
 import os
+from time import perf_counter_ns
 from urllib.parse import urlencode
 from urllib.request import Request
 
@@ -76,7 +77,10 @@ class WriteRows(MapFunction):
         else:
             insert += " FORMAT JSONEachRow"
         self.url = f"{base_url}/?" + urlencode({"query": insert, "wait_end_of_query": 1})
-        self.retries = runtime_context.get_metrics_group().counter("clickhouse_retries")
+        metrics = runtime_context.get_metrics_group()
+        self.retries = metrics.counter("clickhouse_retries")
+        self.inserts = metrics.counter("clickhouse_inserts")
+        self.insert_time_us = metrics.counter("clickhouse_insert_time_us")
 
     def map(self, value):
         url = self.url
@@ -92,7 +96,12 @@ class WriteRows(MapFunction):
         else:
             payload = (encode_row(value, self.table) + "\n").encode()
         request = Request(url, data=payload, headers=self.headers, method="POST")
-        insert_with_retry(request, self.table, self.retries.inc)
+        started = perf_counter_ns()
+        self.inserts.inc()
+        try:
+            insert_with_retry(request, self.table, self.retries.inc)
+        finally:
+            self.insert_time_us.inc((perf_counter_ns() - started) // 1_000)
         return value
 
 

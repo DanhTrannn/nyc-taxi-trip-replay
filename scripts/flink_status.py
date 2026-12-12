@@ -17,6 +17,8 @@ COUNTERS = (
     "late_events",
     "future_events",
     "clickhouse_retries",
+    "clickhouse_inserts",
+    "clickhouse_insert_time_us",
 )
 STOPPED = {"FAILED", "CANCELED", "FINISHED", "SUSPENDED"}
 
