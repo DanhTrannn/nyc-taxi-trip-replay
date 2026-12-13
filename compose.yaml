@@ -61,7 +61,6 @@ services:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
         taskmanager.numberOfTaskSlots: 1
-        python.client.executable: /opt/pyflink/venv/bin/python3
         python.executable: /opt/pyflink/venv/bin/python3
       CLICKHOUSE_USER: flink_writer
       CLICKHOUSE_URL: http://clickhouse:8123

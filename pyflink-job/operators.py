@@ -140,6 +140,6 @@ class CountLate(ProcessFunction):
     def open(self, runtime_context):
         self.late = runtime_context.get_metrics_group().counter("late_events")
 
-    def process_element(self, event, _context):
+    def process_element(self, _event, _context):
         self.late.inc()
-        yield event
+        return ()
