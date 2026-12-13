@@ -252,14 +252,17 @@ def test_bounded_tail_and_grafana_rollup(start_stack, tmp_path):
     )
     stack.sql(
         "INSERT INTO nyc.taxi_zones VALUES "
-        "(236, 'Manhattan', 'Upper East Side North', 'Yellow Zone')"
+        "(236, 'Manhattan', 'Upper East Side North', 'Yellow Zone'), "
+        "(237, 'Manhattan', 'Upper East Side South', 'Yellow Zone')"
     )
     stack.sql("SYSTEM RELOAD DICTIONARY nyc.zone_lookup")
     fixture_mount = f"{tmp_path}:/fixture"
     fixture_query = """
         COPY (
             SELECT ts - INTERVAL 5 MINUTE AS tpep_pickup_datetime, ts AS tpep_dropoff_datetime,
-                   236 AS PULocationID, 161 AS DOLocationID, 3.5 AS trip_distance,
+                   CASE WHEN ts < TIMESTAMP '2023-01-10 08:01:00'
+                        THEN 236 ELSE 237 END AS PULocationID,
+                   161 AS DOLocationID, 3.5 AS trip_distance,
                    12.34 AS total_amount, 2 AS passenger_count, 1 AS payment_type, 2 AS tip_amount
             FROM (
                 SELECT TIMESTAMP '2023-01-10 08:00:00' + INTERVAL 1 MILLISECOND *
@@ -322,7 +325,7 @@ def test_bounded_tail_and_grafana_rollup(start_stack, tmp_path):
     assert analysis[1][0]["zone"] == "Upper East Side North"
     assert analysis[1][0]["borough"] == "Manhattan"
     assert analysis[4][0]["known_tips"] == 514
-    assert analysis[5][0]["trips"] == 514
+    assert {row["zone_id"]: row["trips"] for row in analysis[5]} == {236: 513, 237: 1}
 
 
 def test_processing_time_ttl(start_stack):
