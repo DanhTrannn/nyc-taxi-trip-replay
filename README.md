@@ -35,7 +35,7 @@ Use a Linux shell with Docker Engine and Compose, GNU Make, Python 3, and `flock
 
 ```sh
 export COMPOSE_PROJECT_NAME=nyc-taxi-local
-export KAFKA_TOPIC=nyc-trips-v1
+export KAFKA_TOPIC=nyc-trips-v2
 
 mkdir -p data
 curl -fL https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2023-01.parquet \
@@ -56,6 +56,8 @@ docker compose --profile producer run --rm producer \
 
 The producer prints Kafka acknowledgments and the selected trip count. The streaming job can leave the final minute open until a later drop-off advances the watermark. Use the bounded replay procedure when comparing a complete historical slice. [NYC TLC data catalog](https://catalog.data.gov/dataset/2023-yellow-taxi-trip-data) · [Recovery and historical replay](docs/recovery.md)
 
+Use `--speed 15 --jitter-seconds 90 --seed 9` to replay with reproducible out-of-order arrivals. Load the TLC zone lookup to see zone names and boroughs, and use the Trip Analysis dashboard to explore payment type, recorded tips, passengers, distance, and hourly pickup summaries. [Local setup](docs/setup.md)
+
 ## Verified run
 
 A bounded replay of January 10, 2023, from 13:00 to 14:00 UTC produced **4,629 Kafka acknowledgments and 4,629 distinct ClickHouse trip IDs**. The **60 finalized minute counts** matched a direct Parquet query and the Grafana time series. The peak was **102 trips at 13:41 UTC**, and pickup zone **236** led the observed trips with **319**.
@@ -66,10 +68,13 @@ In a separate streaming fixture, a late trip raised the detail count for the min
 
 ```sh
 python -m pip install -r requirements-dev.txt
-ruff check producer pyflink-job clickhouse scripts tests/unit
-ruff format --check producer pyflink-job clickhouse scripts tests/unit
+ruff check producer pyflink-job clickhouse scripts tests/unit tests/integration
+ruff format --check producer pyflink-job clickhouse scripts tests/unit tests/integration
 python -m pytest
+python -m pytest tests/integration
 ```
+
+The integration suite starts its own Docker Compose projects and uses synthetic trips to verify late events, checkpoint restore, deduplication TTL, bounded batch flushing, and Grafana queries. It stops the test containers and preserves the named volumes.
 
 ## Documentation
 
@@ -80,3 +85,7 @@ python -m pytest
 | [Local setup](docs/setup.md) | Profiles, credentials, and replay commands |
 | [Operations](docs/operations.md) | Flink REST, SQL checks, and pipeline troubleshooting |
 | [Recovery and historical replay](docs/recovery.md) | Resume, savepoints, and a bounded comparison |
+
+## License
+
+This repository currently has no software license.

@@ -8,7 +8,7 @@ docker compose exec -T jobmanager flink list
 python3 scripts/flink_status.py --url "http://127.0.0.1:${FLINK_UI_PORT:-8081}" --job-id "$JOB_ID"
 ```
 
-The REST command samples the source, Kafka backlog, watermark, writer counters, and checkpoints. Unavailable measurements appear as `null`. Use `--watch` to observe consecutive samples. A source that has caught up can leave the final minute open until later event time arrives.
+The REST command samples the source, Kafka backlog, watermark, writer counters, and checkpoints. Unavailable measurements appear as `null`. Use `--watch` to observe consecutive samples. A source that has caught up can leave the final minute open until later event time arrives. Compare `clickhouse_inserts` and `clickhouse_rows` to observe batch size. The minute writer may skip rows already present.
 
 ## Verify the two tables
 
@@ -29,6 +29,48 @@ Use the producer ACK total to check accepted Kafka writes. A repeated producer r
 | Grafana is blank | Select the absolute UTC replay range, check the data source login, and allow event time to advance far enough to close the first minute. |
 | Grafana stays on old counts during replay | Enable auto-refresh and check `currentInputWatermark` and `pendingRecords` in the Flink REST sample. |
 | Kafka backlog grows while ClickHouse writes slow down | Check the Flink exceptions and `clickhouse_retries` in the REST sample. |
+
+## Measure a monthly replay
+
+Use a fresh Compose project and topic. This example uses January boundaries in New York local time, converted to UTC, and a disk-backed state store.
+
+```sh
+export COMPOSE_PROJECT_NAME=nyc-january-measurement KAFKA_TOPIC=nyc-january-v2
+export NYC_STATE_BACKEND=rocksdb NYC_PYTHON_EXECUTION_MODE=thread
+make up
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:9092 --create --topic "$KAFKA_TOPIC" \
+  --partitions 1 --replication-factor 1
+docker compose --profile producer build producer
+time docker compose --profile producer run --rm producer \
+  --file /data/yellow_tripdata_2023-01.parquet \
+  --from 2023-01-01T05:00:00Z --to 2023-02-01T05:00:00Z \
+  --rate 50000 --delivery-batch-size 512 --cursor-file /state/january.json
+./scripts/submit.sh --topic "$KAFKA_TOPIC" --bounded
+```
+
+Measure producer wall time through its last ACK summary. Measure the bounded Flink duration from the job's REST response once the state is `FINISHED`. Those phases run sequentially in this procedure. Compare the minute rows to Parquet and Grafana using the same UTC range.
+
+For query latency, compare the full-month hourly grouping on detail with the corresponding read of `nyc.trip_hourly`. Run `SYSTEM REFRESH VIEW nyc.trip_hourly` and wait for the snapshot to include all trips. Assign a unique ClickHouse query ID to each timed run and read `query_duration_ms` from `system.query_log` after `SYSTEM FLUSH LOGS`. Use `FORMAT Null` to avoid measuring transfer of result rows.
+
+```sql
+SELECT toStartOfHour(event_time), ifNull(pickup_zone_id, 0), count()
+FROM nyc.trip_events FINAL
+GROUP BY 1, 2
+FORMAT Null;
+
+SELECT hour_start, zone_id, trips
+FROM nyc.trip_hourly
+FORMAT Null;
+
+SELECT table, sum(rows), sum(data_uncompressed_bytes), sum(data_compressed_bytes)
+FROM system.parts
+WHERE active AND database = 'nyc' AND table IN ('trip_events', 'trips_completed_1m')
+GROUP BY table
+ORDER BY table;
+```
+
+Divide uncompressed by compressed data bytes to get the column-data compression ratio. Reads against the hourly snapshot use MergeTree directly. Tracing exact-range reads and snapshot refreshes includes the cost of deduplicating detail.
 
 ```sh
 docker compose --profile grafana down
