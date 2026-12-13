@@ -60,11 +60,11 @@ Use `--speed 15 --jitter-seconds 90 --seed 9` to replay with reproducible out-of
 
 ## Verified run
 
-A bounded replay of January 10, 2023, from 13:00 to 14:00 UTC produced **4,629 Kafka acknowledgments and 4,629 distinct ClickHouse trip IDs**. The **60 finalized minute counts** matched a direct Parquet query and the Grafana time series. The peak was **102 trips at 13:41 UTC**, and pickup zone **236** led the observed trips with **319**.
+The full January 2023 bounded replay processed **3,066,121 trips**. Parquet, ClickHouse, and Grafana agreed on all **44,582 populated minutes**. The two measured phases took **39 min 1 s** in total. The producer averaged **17,356 trips/s** through Kafka ACKs, and Flink averaged **1,416 trips/s** through ClickHouse. [Measurement and reproduction](docs/operations.md#january-2023-result)
 
-In a separate streaming fixture, a late trip raised the detail count for the minute to **4** while the finalized KPI stayed at **3**. Restarting the TaskManager restored checkpoint 3 and preserved deduplication state. [Verification details](docs/data.md#verification)
+A separate seeded replay of the ten-minute TLC slice kept all **666 trips** in detail. Across the nine finalized minutes, detail had **611 trips** and the KPI counted **537**. The difference was **74 valid late trips**. [Data verification](docs/data.md#verification)
 
-The January 2023 replay processed **3,066,121 trips**. Parquet, ClickHouse, and Grafana agreed on all **44,582 populated minutes**. Kafka publishing averaged **17,356 trips/s**, and the bounded Flink and ClickHouse phase averaged **1,416 trips/s**. [Monthly measurement and reproduction](docs/operations.md#january-2023-result)
+For the January data, the hourly pickup-zone query took **32–43 ms** on detail and **2–3 ms** on the hourly snapshot. Detail column data compressed **4.79×**. [ClickHouse measurements](docs/operations.md#january-2023-result)
 
 ## Development checks
 
@@ -77,6 +77,8 @@ python -m pytest tests/integration
 ```
 
 The integration suite starts its own Docker Compose projects and uses synthetic trips to verify late events, checkpoint restore, deduplication TTL, bounded batch flushing, and Grafana queries. It stops the test containers and preserves the named volumes.
+
+The local verification passed **53 unit tests** on Python 3.10 and 3.12 and **3 Docker integration tests**. The bounded Docker case also passed in PyFlink thread mode. [Test and coverage results](docs/operations.md#local-test-results)
 
 ## Documentation
 

@@ -7,12 +7,12 @@ The stack runs in one Docker Compose project. Kafka has a single broker and the 
 | [Python replay producer](../producer/taxi_replay.py) | Read the selected historical range from Parquet, keep original event times, pace the replay, and advance the cursor after Kafka ACK. |
 | [Kafka](../compose.yaml) | Buffer replayed trips and retain offsets independently of Flink. |
 | [PyFlink](../pyflink-job/nyc_trips.py) | Validate the trip contract, deduplicate, assign event time, and finalize one-minute trip counts. |
-| [ClickHouse](../clickhouse/init/) | Store detail and finalized minutes. The detail table is partitioned by month and sorted by event time and trip ID. |
-| [Grafana](../grafana/dashboards/nyc-trips.json) | Show both tables in one dashboard with a shared UTC time range. KPI panels read `nyc.trips_completed_1m` and trip analysis panels read `nyc.trip_events`. |
+| [ClickHouse](../clickhouse/init/) | Store detail and finalized minutes. The detail table is partitioned by month and sorted by event time and trip ID. A snapshot groups observed trips by UTC hour and pickup zone. |
+| [Grafana](../grafana/dashboards/nyc-trips.json) | Query finalized minutes and observed detail with a shared UTC time range. The Trip Analysis dashboard also reads `nyc.trip_hourly`. |
 
 ## Event time and finalized minutes
 
-The Kafka source reads from the earliest available offsets on a fresh job. The parser validates the v1 and v2 contracts and drops trips whose drop-off exceeds Kafka append time by more than `NYC_FUTURE_SKEW_SECONDS`. The job deduplicates by `trip_id` before assigning drop-off timestamps and generating the 30-second out-of-order watermark.
+The Kafka source reads from the earliest available offsets on a fresh job. The parser validates the v1 and v2 contracts and drops trips whose drop-off exceeds Kafka append time by more than `NYC_FUTURE_SKEW_SECONDS`, which defaults to 15 seconds. The job deduplicates by `trip_id` with a default 24-hour processing-time TTL before assigning drop-off timestamps and generating the 30-second out-of-order watermark.
 
 Every trip that passes validation and deduplication goes to detail. The KPI branch closes each UTC minute when the watermark reaches the end of its window. A late trip stays in detail and leaves the finalized count unchanged. A continuous job can leave the latest minute open. A bounded job closes the remaining windows when it reaches its ending offsets. [Data and KPI](data.md)
 
@@ -20,7 +20,7 @@ Every trip that passes validation and deduplication goes to detail. The KPI bran
 
 The writers flush batches of up to 512 rows, after 500 ms of processing time, or on the final watermark of a bounded run. The live Flink job checkpoints Kafka offsets, timer and batch state, deduplication, and minute counts every five seconds by default. A recovery can repeat HTTP writes. The detail table reconciles rows with the same `(event_time, trip_id)` key in `FINAL` reads. The minute writer checks for existing `window_start` keys before inserting. [Recovery](recovery.md)
 
-The hourly snapshot aggregates detail with `FINAL` before publication so a retried insert cannot inflate a total. Dashboard reads of the snapshot use its ordinary MergeTree table. Detail queries preserve the dashboard's exact selected time range, including partial hours.
+The hourly snapshot refreshes every five minutes and aggregates detail with `FINAL` so a retried insert cannot inflate a total. Dashboard reads of the snapshot use its ordinary MergeTree table. Detail queries preserve the dashboard's exact selected time range, including partial hours. [Batch, query, and compression measurements](operations.md#january-2023-result)
 
 ## Why Flink
 

@@ -70,13 +70,13 @@ GROUP BY table
 ORDER BY table;
 ```
 
-Divide uncompressed by compressed data bytes to get the column-data compression ratio. Reads against the hourly snapshot use MergeTree directly. Tracing exact-range reads and snapshot refreshes includes the cost of deduplicating detail.
+Divide uncompressed by compressed data bytes to get the column-data compression ratio. Reads against the hourly snapshot use MergeTree directly. Exact-range detail reads and snapshot refreshes include the cost of deduplicating detail.
 
 ### January 2023 result
 
 The January TLC file has 3,066,766 rows. The New York January interval excludes 642 rows with drop-offs outside the month and three invalid trips. Parquet, ClickHouse, and Grafana agreed on each of the 44,582 populated minutes. ClickHouse contained 3,066,121 distinct trip IDs, and the hourly snapshot matched all 71,463 UTC hour and pickup-zone groups.
 
-The local run used a Ryzen 7 5700U, one Kafka broker and partition, one Flink slot, RocksDB, and PyFlink thread mode for the bounded job. The two timings below exclude setup. Flink read the broker offsets retained from the measured producer pass.
+The local run used a Ryzen 7 5700U, one Kafka broker and partition, one Flink slot, RocksDB, and PyFlink thread mode for the bounded job. Flink read the broker offsets retained from the measured producer pass. The total adds both measured phases and excludes setup and verification.
 
 | Phase | Duration | Trips/s |
 | --- | ---: | ---: |
@@ -84,9 +84,25 @@ The local run used a Ryzen 7 5700U, one Kafka broker and partition, one Flink sl
 | Bounded Flink job through ClickHouse | 2,164.766 s | 1,416 |
 | Sum of measured phases | 2,341.431 s | 1,310 |
 
-The detail writer sent 6,398 HTTP inserts, averaging 479 rows per request. ClickHouse server time was 4 ms at p50 and 5 ms at p95 for those inserts. Four server timings for the whole-month hourly grouping were 38, 43, 32, and 32 ms from detail with `FINAL`, and 3, 2, 2, and 3 ms from the hourly snapshot.
+The detail writer sent 6,398 HTTP inserts, averaging 479.2 rows per request. ClickHouse server time was 4 ms at p50 and 5 ms at p95 for those inserts.
 
-The active detail parts used 82,973,950 compressed data bytes for 397,484,682 uncompressed bytes, a 4.79× ratio. The minute table used 393,737 compressed data bytes for 713,312 uncompressed bytes, a 1.81× ratio.
+| Hourly pickup-zone query | Four server timings | Median |
+| --- | --- | ---: |
+| Group detail with `FINAL` | 38, 43, 32, 32 ms | 35 ms |
+| Read `nyc.trip_hourly` | 3, 2, 2, 3 ms | 2.5 ms |
+
+| Active table parts | Uncompressed bytes | Compressed bytes | Ratio |
+| --- | ---: | ---: | ---: |
+| `nyc.trip_events` | 397,484,682 | 82,973,950 | 4.79× |
+| `nyc.trips_completed_1m` | 713,312 | 393,737 | 1.81× |
+
+## Local test results
+
+The unit suite passed 53 tests on both Python 3.10 and 3.12. The three Docker integration tests passed. They cover late data and checkpoint restore, bounded replay and Grafana reconciliation, and TTL expiry. The bounded test also passed in PyFlink thread mode. [Integration tests](../tests/integration/test_nyc_pipeline.py)
+
+Unit-only line coverage was 52% across the Python files in `producer/`, `pyflink-job/`, and `scripts/`. Combining that run with line tracing inside the Docker integration containers covered 579 of 694 statements (83.4%), including 98 of 102 in `trip_operators.py` (96.1%).
+
+## Stop the stack
 
 ```sh
 docker compose --profile grafana down

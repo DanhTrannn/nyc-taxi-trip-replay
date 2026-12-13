@@ -54,7 +54,7 @@ curl -fL https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv \
 make zones
 ```
 
-Sign in as `admin` at <http://127.0.0.1:3000>. Open **NYC Yellow Taxi Trip Replay**, select the absolute UTC range for the replay, and choose **5s** auto-refresh to watch the panels update while the producer runs. In the [README demo](../README.md#streaming-replay), the range is **2023-01-10 13:00 → 13:10 UTC**. Grafana queries both NYC tables through `grafana_reader`. [Operations](operations.md)
+Sign in as `admin` at <http://127.0.0.1:3000>. Open **NYC Yellow Taxi Trip Replay**, select the absolute UTC range for the replay, and choose **5s** auto-refresh to watch the panels update while the producer runs. The README demo covers **2023-01-10 13:00 → 13:10 UTC** and shows **611 trips across nine finalized minutes**. Grafana uses `grafana_reader` to query finalized counts, detail, and the hourly snapshot. [Streaming demo](../README.md#streaming-replay) · [Operations](operations.md)
 
 ## 3. Replay trips
 
@@ -71,3 +71,5 @@ docker compose --profile producer run --rm producer \
 Use `--speed` to scale historical playback time or `--rate` to cap trips offered per second. The cursor binds the file checksum, range, and Kafka topic. Use the same file, range, topic, and cursor path to resume. A repeat with a completed cursor acknowledges zero new trips. The rejected-candidate counter covers malformed trips considered while selecting the range. [Data contract](data.md)
 
 With `--speed`, set `--jitter-seconds 90 --seed 9` to add a reproducible delay of up to 90 historical seconds per trip. Jitter and seed are part of the cursor identity. With `--rate`, use `--delivery-batch-size 512` at rates of at least 512 trips per second to wait for ACKs in groups. A failed group can be replayed on resume.
+
+The one-hour reference replay acknowledged **4,629 trips**. Its bounded run matched **60 finalized minutes** across Parquet, ClickHouse, and Grafana. [Reference results](data.md#one-hour-reference-slice) · [Full-month replay procedure](operations.md#measure-a-monthly-replay)
