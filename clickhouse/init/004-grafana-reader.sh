@@ -15,6 +15,8 @@ CREATE USER IF NOT EXISTS grafana_reader IDENTIFIED WITH sha256_password BY '$pa
 ALTER USER grafana_reader SETTINGS readonly = 1, max_execution_time CHANGEABLE_IN_READONLY;
 GRANT SELECT ON nyc.trip_events TO grafana_reader;
 GRANT SELECT ON nyc.trips_completed_1m TO grafana_reader;
+GRANT SELECT ON nyc.trip_hourly TO grafana_reader;
+GRANT dictGet ON nyc.zone_lookup TO grafana_reader;
 SQL
     then
         echo 'Could not provision the Grafana reader through the ClickHouse localhost admin' >&2

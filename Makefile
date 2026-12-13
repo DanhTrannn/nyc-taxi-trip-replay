@@ -30,11 +30,12 @@ if "\0" in password or subprocess.run(
 endef
 export CHECK_CLICKHOUSE_DOTENV
 
-.PHONY: help up grafana-up
+.PHONY: help up grafana-up zones
 
 help:
 	@printf '%s\n' 'make up          Start the local stack and wait for readiness' \
-	  'make grafana-up  Provision the reader and start Grafana after make up'
+	  'make grafana-up  Provision the reader and start Grafana after make up' \
+	  'make zones       Load the TLC taxi zone lookup from data/taxi_zone_lookup.csv'
 
 up:
 	if [ -n "$${CLICKHOUSE_PASSWORD:-}" ]; then
@@ -60,3 +61,12 @@ grafana-up:
 	printf '%s\n' "$$GRAFANA_CLICKHOUSE_PASSWORD" | sh clickhouse/check-password.sh || { echo 'GRAFANA_CLICKHOUSE_PASSWORD must be 64 lowercase hex characters' >&2; exit 2; }
 	docker compose exec -T -e GRAFANA_CLICKHOUSE_PASSWORD clickhouse sh /docker-entrypoint-initdb.d/004-grafana-reader.sh
 	docker compose --profile grafana up -d --no-deps --build --wait grafana
+
+zones:
+	docker compose exec -T clickhouse clickhouse-client --query "\
+	  INSERT INTO nyc.taxi_zones \
+	  SELECT LocationID, Borough, Zone, service_zone \
+	  FROM input('LocationID UInt16, Borough String, Zone String, service_zone String') \
+	  WHERE LocationID NOT IN (SELECT location_id FROM nyc.taxi_zones) \
+	  FORMAT CSVWithNames" < data/taxi_zone_lookup.csv
+	docker compose exec -T clickhouse clickhouse-client --query 'SYSTEM RELOAD DICTIONARY nyc.zone_lookup'
