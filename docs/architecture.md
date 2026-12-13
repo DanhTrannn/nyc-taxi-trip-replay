@@ -8,7 +8,7 @@ The stack runs in one Docker Compose project. Kafka has a single broker and the 
 | [Kafka](../compose.yaml) | Buffer replayed trips and retain offsets independently of Flink. |
 | [PyFlink](../pyflink-job/nyc_trips.py) | Validate the trip contract, deduplicate, assign event time, and finalize one-minute trip counts. |
 | [ClickHouse](../clickhouse/init/) | Store detail and finalized minutes. The detail table is partitioned by month and sorted by event time and trip ID. |
-| [Grafana](../grafana/dashboards/nyc-trips.json) | Read both NYC tables and display finalized counts and historical analysis in UTC. |
+| [Grafana](../grafana/dashboards/nyc-trips.json) | Show both tables in one dashboard with a shared UTC time range. KPI panels read `nyc.trips_completed_1m` and trip analysis panels read `nyc.trip_events`. |
 
 ## Event time and finalized minutes
 

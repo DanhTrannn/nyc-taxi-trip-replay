@@ -11,9 +11,23 @@ The local pipeline replays NYC TLC Parquet through Python, Kafka, and PyFlink in
 
 ## Streaming replay
 
-![Synchronized recording of a Flink job starting and a Grafana chart filling with finalized minutes during the same NYC replay](docs/images/nyc-streaming-replay.gif)
+The recordings replay January 10, 2023, from 13:00 to 13:10 UTC at 15× historical speed. The Flink job and finalized KPI GIFs show the same run. The trip analysis GIF uses a separate replay of the same slice.
 
-Flink runs on the left while Grafana refreshes every five seconds on the right. The recording is condensed from a local replay of January 10, 2023, from 13:00 to 13:10 UTC at 15× historical speed. The chart grows to **611 trips across nine finalized minutes**, while detail holds all **666 trips** and the 13:09 UTC window remains open.
+### Flink job
+
+![Flink lists the submitted job, opens its operator graph, and stays running during the Kafka replay](docs/images/nyc-flink-job.gif)
+
+### Grafana finalized KPI
+
+![Grafana refreshes as the replay closes UTC windows, ending at 611 trips across nine finalized minutes](docs/images/nyc-grafana-dashboard.gif)
+
+The replay dashboard shows finalized KPI and trip analysis for the same UTC range. The KPI panels query `nyc.trips_completed_1m` and reach **611 trips across nine finalized minutes**. The 13:09 UTC window remains open when the producer stops.
+
+### Grafana trip analysis
+
+![The Trip Analysis dashboard refreshes pickup zone rankings, hourly p95 duration, and daily trip amounts as NYC trips arrive](docs/images/nyc-grafana-trip-analysis.gif)
+
+The dedicated **NYC Yellow Taxi Trip Analysis** dashboard queries `nyc.trip_events` for pickup zones, p95 duration, and trip amounts. Trip detail includes valid late arrivals and reaches **666 observed trips** in this slice.
 
 ## Run the NYC pipeline
 
