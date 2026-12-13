@@ -51,7 +51,8 @@ docker compose --profile producer build producer
 docker compose --profile producer run --rm producer \
   --file /data/yellow_tripdata_2023-01.parquet \
   --from 2023-01-10T13:00:00Z --to 2023-01-10T13:10:00Z \
-  --speed 15 --jitter-seconds 90 --seed 9 +  --cursor-file /state/january-10-jitter-demo.json
+  --speed 15 --jitter-seconds 90 --seed 9 \
+  --cursor-file /state/january-10-jitter-demo.json
 ```
 
 The producer prints Kafka acknowledgments and the selected trip count. The streaming job can leave the final minute open until a later drop-off advances the watermark. Use the bounded replay procedure when comparing a complete historical slice. [NYC TLC data catalog](https://catalog.data.gov/dataset/2023-yellow-taxi-trip-data) · [Recovery and historical replay](docs/recovery.md)
@@ -60,7 +61,7 @@ Load the TLC zone lookup to see zone names and boroughs, and use the Trip Analys
 
 ## Verified run
 
-The full January 2023 bounded replay processed **3,066,121 trips**. Parquet, ClickHouse, and Grafana agreed on all **44,582 populated minutes**. The two measured phases took **39 min 1 s** in total. The producer averaged **17,356 trips/s** through Kafka ACKs, and Flink averaged **1,416 trips/s** through ClickHouse. [Measurement and reproduction](docs/operations.md#january-2023-result)
+The full January 2023 bounded replay processed **3,066,121 trips**. Parquet, ClickHouse, and Grafana agreed on all **44,582 populated minutes**. The two measured phases took **39 min 1 s** in total. The producer averaged **17,356 trips/s** with ordered replay, jitter disabled, and Kafka ACK groups of 512. The bounded Flink phase averaged **1,416 trips/s** through ClickHouse using **RocksDB and PyFlink thread mode**. Compose defaults to HashMap and process mode. [Measurement and reproduction](docs/operations.md#january-2023-result)
 
 For the January data, the hourly pickup-zone query took **32–43 ms** on detail and **2–3 ms** on the hourly snapshot. Detail column data compressed **4.79×**. [ClickHouse measurements](docs/operations.md#january-2023-result)
 

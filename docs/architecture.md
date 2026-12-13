@@ -20,7 +20,9 @@ Every trip that passes validation and deduplication goes to detail. The KPI bran
 
 The writers flush batches of up to 512 rows, after 500 ms of processing time, or on the final watermark of a bounded run. The live Flink job checkpoints Kafka offsets, timer and batch state, deduplication, and minute counts every five seconds by default. A recovery can repeat HTTP writes. The detail table reconciles rows with the same `(event_time, trip_id)` key in `FINAL` reads. The minute writer checks for existing `window_start` keys before inserting. [Recovery](recovery.md)
 
-The hourly snapshot refreshes every five minutes and aggregates detail with `FINAL` so a retried insert cannot inflate a total. Dashboard reads of the snapshot use its ordinary MergeTree table. Detail queries preserve the dashboard's exact selected time range, including partial hours. [Batch, query, and compression measurements](operations.md#january-2023-result)
+The hourly snapshot uses a refreshable materialized view. Each scheduled refresh scans all retained trip detail with `FINAL` to reconcile duplicate rows before aggregating them. An incremental view that sums each inserted batch would also count retried trips. Later merges in the source table would leave those contributions in the aggregate. [Incremental materialized views](https://clickhouse.com/docs/concepts/features/materialized-views/incremental-materialized-view)
+
+The snapshot refreshes every five minutes, so refresh work grows with the amount of retained detail and the dashboard reflects the last successful refresh. ClickHouse 24.8 requires `allow_experimental_refreshable_materialized_view` for this feature. Exact-range detail queries serve partial hours directly. [ClickHouse release notes](https://presentations.clickhouse.com/2024-release-24.10/#refreshable-materialized-views) · [Query measurements](operations.md#january-2023-result)
 
 ## Why Flink
 

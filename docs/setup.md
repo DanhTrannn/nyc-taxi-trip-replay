@@ -72,4 +72,6 @@ Use `--speed` to scale historical playback time or `--rate` to cap trips offered
 
 With `--speed`, set `--jitter-seconds 90 --seed 9` to add a reproducible delay of up to 90 historical seconds per trip. Jitter and seed are part of the cursor identity. With `--rate`, use `--delivery-batch-size 512` at rates of at least 512 trips per second to wait for ACKs in groups. A failed group can be replayed on resume.
 
+Seeded jitter uses one Kafka ACK at a time. Kafka ACK batches use rate-based pacing. Flink still batches its ClickHouse writes in either replay mode.
+
 The one-hour reference replay acknowledged **4,629 trips**. Its bounded run matched **60 finalized minutes** across Parquet, ClickHouse, and Grafana. [Reference results](data.md#one-hour-reference-slice) · [Full-month replay procedure](operations.md#measure-a-monthly-replay)

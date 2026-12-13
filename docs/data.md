@@ -24,6 +24,8 @@ The producer can resend the same trip ID when delivery or cursor persistence is 
 
 The replay dashboard displays finalized counts per minute, their total, the peak, and the latest finalized minute. Separate panels use observed trip detail to display the ten busiest pickup zones with names and boroughs, approximate p95 duration in seconds by UTC hour, and the net amount in USD by UTC day. The amount panel includes a count of known amounts.
 
+The late-trips chart subtracts the finalized KPI from the observed detail count for each whole UTC minute that has a finalized row. An open minute has no point. If the detail writer is still catching up to the finalized count, the chart leaves a gap.
+
 The Trip Analysis dashboard shows p95 in minutes across the selected range, then breaks out distance, passengers, and tips by payment type. Zone names and boroughs come from `nyc.zone_lookup`. The hourly panel reads `nyc.trip_hourly`, a five-minute refresh of deduplicated detail grouped by UTC hour and pickup zone. It shows whole hours within the selection. [TLC zone lookup](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) · [TLC Yellow Taxi data dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf)
 
 ## Verification

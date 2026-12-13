@@ -76,7 +76,7 @@ Divide uncompressed by compressed data bytes to get the column-data compression 
 
 The January TLC file has 3,066,766 rows. The New York January interval excludes 642 rows with drop-offs outside the month and three invalid trips. Parquet, ClickHouse, and Grafana agreed on each of the 44,582 populated minutes. ClickHouse contained 3,066,121 distinct trip IDs, and the hourly snapshot matched all 71,463 UTC hour and pickup-zone groups.
 
-The local run used a Ryzen 7 5700U, one Kafka broker and partition, one Flink slot, RocksDB, and PyFlink thread mode for the bounded job. Flink read the broker offsets retained from the measured producer pass. The total adds both measured phases and excludes setup and verification.
+The local run used a Ryzen 7 5700U, one Kafka broker and partition, and one Flink slot. The producer sent trips in drop-off order with jitter disabled and requested ACK groups of 512. The bounded Flink job used RocksDB and PyFlink thread mode and read the retained broker offsets. Compose defaults to HashMap and process mode. The total adds both measured phases and excludes setup and verification.
 
 | Phase | Duration | Trips/s |
 | --- | ---: | ---: |
@@ -85,6 +85,8 @@ The local run used a Ryzen 7 5700U, one Kafka broker and partition, one Flink sl
 | Sum of measured phases | 2,341.431 s | 1,310 |
 
 The detail writer sent 6,398 HTTP inserts, averaging 479.2 rows per request. ClickHouse server time was 4 ms at p50 and 5 ms at p95 for those inserts.
+
+The hourly query timings measure reads after the snapshot refresh finished. Refresh duration is a separate cost. [Snapshot design](architecture.md#writes-and-recovery)
 
 | Hourly pickup-zone query | Four server timings | Median |
 | --- | --- | ---: |
@@ -100,7 +102,9 @@ The detail writer sent 6,398 HTTP inserts, averaging 479.2 rows per request. Cli
 
 The unit suite passed 53 tests on both Python 3.10 and 3.12. The three Docker integration tests passed. They cover late data and checkpoint restore, bounded replay and Grafana reconciliation, and TTL expiry. The bounded test also passed in PyFlink thread mode. [Integration tests](../tests/integration/test_nyc_pipeline.py)
 
-Unit-only line coverage was 52% across the Python files in `producer/`, `pyflink-job/`, and `scripts/`. Combining that run with line tracing inside the Docker integration containers covered 579 of 694 statements (83.4%), including 98 of 102 in `trip_operators.py` (96.1%).
+The GitHub Actions integration job passed both Docker test steps for commit `673c9a1`. [GitHub Actions run](https://github.com/DanhTrannn/nyc-taxi-trip-replay/actions/runs/49102548018/job/151043757081)
+
+Unit-only line coverage was 52% across the Python files in `producer/`, `pyflink-job/`, and `scripts/`. The Flink job, operators, and ClickHouse sink each had 0% unit-only line coverage. Combining the unit run with line tracing inside the Docker integration containers covered 579 of 694 statements (83.4%), including 98 of 102 in `trip_operators.py` (96.1%).
 
 ## Stop the stack
 
