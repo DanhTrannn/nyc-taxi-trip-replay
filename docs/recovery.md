@@ -59,7 +59,7 @@ For a savepoint created by the Kafka output experiment, resume in the same Compo
      --start 2020-01-02T10:00Z --end 2020-01-02T11:00Z
    ```
 
-3. **Publish the approved results during a maintenance window.** This procedure is for the local HTTP pipeline. Publication rebuilds the entire KPI table, even for a one-minute correction. Check the size of the current table and retained copies against the available space. Leave room for the new copy and ongoing ClickHouse disk activity.
+3. **Publish the approved results during a maintenance window.** This procedure is for the local HTTP pipeline. Publication requires a replay with recorded source offsets, the original Kafka topic ID, delete-only retention, and an earliest offset of zero in every input partition. Use `compare` to inspect results if the source does not meet these checks. Publication rebuilds the entire KPI table. Check the size of the current table and retained copies against the available space.
 
    ```sh
    docker compose exec -T clickhouse clickhouse-client --user default --query "
@@ -85,4 +85,16 @@ For a savepoint created by the Kafka output experiment, resume in the same Compo
    python3 clickhouse/replay.py rollback "$BACKUP_TABLE"
    ```
 
-   Rollback swaps the two whole tables. The backup name now points to the displaced results. If the live writer has already resumed, any rows added since publication move with the displaced table. Confirm the expected counts with SQL before restarting the TaskManager and submitting the live job from its savepoint on the original topic.
+   Rollback swaps the two whole tables. The backup name now points to the displaced results. If the live writer has already resumed, any rows added since publication move with the displaced table.
+
+   Confirm the expected counts with SQL, then start the TaskManager.
+
+   ```sh
+   docker compose start taskmanager
+   ```
+
+   Wait for a free slot in the Flink UI. If you paused a live job, submit it using its original topic and savepoint.
+
+   ```sh
+   ./scripts/submit.sh --topic "$TOPIC" --savepoint "$SAVED_PATH"
+   ```

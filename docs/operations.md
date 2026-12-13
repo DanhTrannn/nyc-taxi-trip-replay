@@ -18,6 +18,8 @@ docker compose --profile producer-service logs --tail=80 producer-service
 
 In continuous mode, the producer logs SSE frame issues with an error code and the process-local rejected-frame count. For an acknowledged edit with an unusable cursor, the log shows `published=True` and the previous usable cursor stays in effect until a later frame advances it. The `producer-cursor` volume contains `cursor.dead-letter.jsonl`, with the error code and observation time. A malformed JSON frame with a usable cursor can be skipped after its dead letter is written.
 
+The producer logs counts for uncertain Kafka delivery and reconnects without a cursor. A reconnect without a cursor can leave a gap in source coverage. A rejected resume request ends the process and preserves the saved cursor. In a finite smoke run, uncertain Kafka delivery also ends the run with an error.
+
 <a id="kiem-tra-flink"></a>
 
 ## 2. Inspect the job through Flink REST
@@ -39,12 +41,14 @@ Add `--watch` to keep sampling. The script prints `ALERT future_events` to stder
 | Observation | Meaning |
 | --- | --- |
 | `job_stopped` | The job has stopped. Check `job_state` and, for a failure, **Exceptions**. |
+| `job_transitioning` | The job is between running and terminal states, for example while restarting. |
 | `kafka_backlog_without_source_progress` | At least one source subtask has pending Kafka records and its output count stayed flat. Check `stalled_source_subtasks` and the downstream writer. |
 | `waiting_for_input_no_observed_kafka_backlog` | The job is running, source output is flat, and Flink sees no pending records. The source may be quiet. |
 | `no_source_progress_backlog_unknown` | Source output is flat and the backlog metric is unavailable. Check Kafka and the producer. |
 | `input_advancing_without_watermark` | The source is emitting records and the observed watermark stayed flat. Check timestamps and filter counters. |
 | `input_advancing_watermark_unavailable` | The source is emitting records and a watermark measurement is unavailable. Sample again before deciding whether window progress stalled. |
 | `watermark_advancing` | The watermark moved between samples. Compare it with the end of the minute you are checking. |
+| `insufficient_data_or_attempt_changed` | The source output counters cannot be compared between observations. Take another sample. |
 
 ### Track state and dead-letter growth
 

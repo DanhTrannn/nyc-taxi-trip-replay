@@ -6,7 +6,7 @@ Run all commands from the repository root. See the architecture for each service
 
 ## 1. Prerequisites
 
-Install Docker Engine with Docker Compose, GNU Make, and Python 3. On the first run, Docker pulls the images and installs PyFlink and the Grafana ClickHouse plugin. The Flink image includes Java.
+Use a Linux shell with Docker Engine and the Compose plugin, GNU Make, Python 3, and `flock`. The first `make up` builds the shared Flink image with PyFlink and the Kafka connector. The Flink base image includes Java. The first `make grafana-up` builds the Grafana image with its ClickHouse plugin.
 
 ```sh
 export COMPOSE_PROJECT_NAME=wiki-local
@@ -79,7 +79,7 @@ New ClickHouse volumes initialize two tables in the `wiki` database, `wiki_event
 docker compose exec -T jobmanager flink list
 ```
 
-Wait for the `wikipedia-edit-stream-<topic>` job to show `RUNNING`. The submit script sends the schema, operators, and sink modules to Flink with `-pyfs` so the TaskManager can import them. For a test with checkpointing disabled, pass `--no-checkpoint` at submission. To try Kafka output with checkpointing enabled, start a dedicated Compose project and submit with `--kafka-output`. [Kafka output setup](kafka-output.md#run-in-a-separate-compose-project)
+Wait for the `wikipedia-edit-stream-<topic>` job to show `RUNNING`. The submit script runs the Flink CLI in the JobManager and ships `schema.py`, `operators.py`, `sink.py`, and `http_insert.py` to the TaskManager with `-pyfs`. For a test with checkpointing disabled, pass `--no-checkpoint` at submission. To try Kafka output, start a dedicated Compose project and submit with `--kafka-output` with checkpoints enabled. [Kafka output setup](kafka-output.md#run-in-a-separate-compose-project)
 
 <a id="3-mo-grafana"></a>
 

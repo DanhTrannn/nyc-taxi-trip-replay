@@ -52,7 +52,7 @@ Wikipedia Edit Stream is a local pipeline that counts observed Vietnamese Wikipe
 
 ## Getting Started
 
-Run from the repository root with Docker Engine and Compose, GNU Make, and Python 3.
+Run from the repository root in a Linux shell with Docker Engine and Compose, GNU Make, Python 3, and `flock`. [Setup and configuration](docs/setup.md#1-prerequisites)
 
 If your project already has a ClickHouse volume with the former database name, follow the [upgrade guide](docs/setup.md#upgrade-an-existing-volume) first.
 
