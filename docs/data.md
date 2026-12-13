@@ -6,20 +6,20 @@ The input is NYC TLC Yellow Taxi trip history. A replayed event represents one c
 | --- | --- |
 | `trip_id` | SHA-256 of the Parquet file followed by its original file row index. The identity is local to that file version. |
 | `pickup_time`, `event_time` | Pickup and drop-off respectively, emitted as UTC to the millisecond. |
-| `pickup_zone_id`, `dropoff_zone_id` | Optional positive TLC zone identifiers. |
+| `pickup_zone_id`, `dropoff_zone_id` | Optional TLC zone identifiers in the range 1–65,535. |
 | `duration_seconds` | Whole seconds between the normalized pickup and drop-off times. |
-| `trip_distance` | Optional distance as recorded by TLC, in miles. |
+| `trip_distance` | Optional finite, nonnegative distance in miles. |
 | `total_amount_cents` | Optional TLC total amount in integer US cents. Negative amounts remain signed. |
 
-The producer interprets the timezone-free Parquet timestamps as New York local time. Ambiguous or nonexistent times and records with a pickup after drop-off are rejected. Missing analytical fields remain null. The selection and playback order are stable for a given file and window. The Kafka contract includes only the fields above.
+The producer interprets the timezone-free Parquet timestamps as New York local time. It rejects ambiguous or nonexistent local times and trips with pickup after drop-off. Missing analytical fields remain null. The producer selects a half-open UTC range by drop-off and uses the original file row index to break timestamp ties. Kafka receives exactly the eight fields above.
 
 ## Finalized minutes and observed detail
 
-`nyc.trip_events` contains observed trips, including late arrivals. `nyc.trips_completed_1m` holds the trip count per finalized UTC minute. Flink closes the minute based on drop-off time and its watermark. A trip that arrives after its minute closes can increase the detail count for that minute. The finalized KPI keeps the earlier count.
+`nyc.trip_events` contains observed trips, including late arrivals. `nyc.trips_completed_1m` holds the trip count per finalized UTC minute. Flink closes the minute based on drop-off time and its watermark. A trip that arrives after its minute closes can increase the detail count while the finalized KPI keeps the earlier count. The dashboard leaves minutes without a finalized row blank.
 
 The producer can resend the same trip ID when delivery or cursor persistence is interrupted. Flink deduplicates by ID for 24 hours of processing time. ClickHouse uses `ReplacingMergeTree` and reads with `FINAL` to reconcile duplicate physical rows with the same storage key.
 
-The NYC dashboard displays finalized counts per minute, their total, the peak, and the latest finalized minute. Separate panels use observed trip detail to display the top pickup zone IDs, approximate p95 duration in seconds, and the net amount in USD by UTC day. The amount panel includes a count of known amounts.
+The NYC dashboard displays finalized counts per minute, their total, the peak, and the latest finalized minute. Separate panels use observed trip detail to display the ten busiest pickup zone IDs, approximate p95 duration in seconds by UTC hour, and the net amount in USD by UTC day. The amount panel includes a count of known amounts.
 
 ## Verification
 
