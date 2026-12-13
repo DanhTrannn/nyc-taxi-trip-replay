@@ -25,9 +25,9 @@ The replay dashboard shows finalized KPI and trip analysis for the same UTC rang
 
 ### Grafana trip analysis
 
-![The Trip Analysis dashboard refreshes pickup zone rankings, hourly p95 duration, and daily trip amounts as NYC trips arrive](docs/images/nyc-grafana-trip-analysis.gif)
+![The Trip Analysis dashboard refreshes pickup zone rankings, p95 trip duration in minutes, and daily trip amounts as NYC trips arrive](docs/images/nyc-grafana-trip-analysis.gif)
 
-The dedicated **NYC Yellow Taxi Trip Analysis** dashboard queries `nyc.trip_events` for pickup zones, p95 duration, and trip amounts. Trip detail includes valid late arrivals and reaches **666 observed trips** in this slice.
+The dedicated **NYC Yellow Taxi Trip Analysis** dashboard queries `nyc.trip_events` for pickup zones, p95 duration, and trip amounts. The p95 card shows one value in minutes for the selected range. Trip detail includes valid late arrivals and reaches **666 observed trips** in this slice.
 
 ## Run the NYC pipeline
 

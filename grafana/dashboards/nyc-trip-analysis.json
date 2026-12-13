@@ -21,7 +21,7 @@
       },
       "gridPos": {
         "h": 13,
-        "w": 8,
+        "w": 10,
         "x": 0,
         "y": 0
       },
@@ -54,28 +54,24 @@
     },
     {
       "id": 2,
-      "type": "timeseries",
-      "title": "P95 trip duration by UTC hour",
-      "description": "Approximate 95th percentile of trip duration for each UTC drop-off hour. A partial first hour is plotted at the start of the selected range.",
+      "type": "stat",
+      "title": "P95 trip duration",
+      "description": "Across the selected range, about 95% of observed trips lasted this long or less.",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
         "uid": "clickhouse-kpi"
       },
       "gridPos": {
-        "h": 13,
-        "w": 16,
-        "x": 8,
+        "h": 6,
+        "w": 14,
+        "x": 10,
         "y": 0
       },
       "fieldConfig": {
         "defaults": {
-          "displayName": "P95 duration",
-          "unit": "suffix: s",
+          "unit": "suffix: min",
           "decimals": 1,
-          "custom": {
-            "showPoints": "always",
-            "spanNulls": false
-          }
+          "noValue": "No trip data"
         },
         "overrides": []
       },
@@ -87,11 +83,21 @@
             "uid": "clickhouse-kpi"
           },
           "editorType": "sql",
-          "queryType": "timeseries",
-          "format": 1,
-          "rawSql": "SELECT greatest(toDateTime64(toStartOfHour(event_time), 3, 'UTC'), $__fromTime_ms) AS time, quantileTDigest(0.95)(duration_seconds) AS p95_seconds FROM nyc.trip_events FINAL WHERE $__timeFilter_ms(event_time) GROUP BY time ORDER BY time"
+          "queryType": "table",
+          "format": 0,
+          "rawSql": "SELECT quantileTDigest(0.95)(duration_seconds) / 60 AS p95_minutes FROM nyc.trip_events FINAL WHERE $__timeFilter_ms(event_time) HAVING count() > 0"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": ["lastNotNull"],
+          "fields": "p95_minutes"
+        },
+        "graphMode": "none",
+        "colorMode": "none",
+        "textMode": "value"
+      }
     },
     {
       "id": 3,
@@ -104,9 +110,9 @@
       },
       "gridPos": {
         "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 13
+        "w": 14,
+        "x": 10,
+        "y": 6
       },
       "fieldConfig": {
         "defaults": {},
