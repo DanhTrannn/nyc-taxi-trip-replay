@@ -63,3 +63,11 @@ The walkthrough uses synthetic records from January 2, 2020. The table lists tho
 | D, sent after verifying the KPI is `3` | `10:00:50` | D appears in the detail table. The KPI for `10:00` remains `3`. |
 
 After D arrives, a detail query for the minute returns A, B, C, and D. [Grafana and SQL walkthrough](../README.md#dashboard)
+
+## 5. Live observation
+
+The producer listened to Wikimedia from **17:16:07 to 17:46:08 UTC on December 12, 2026**, on commit `234bb7a`. All acknowledged IDs matched the ClickHouse detail rows in both directions. Two samples after producer exit showed zero Kafka backlog and the same detail count. Flink reported checkpoint `378` and zero restarts at the final sample.
+
+Grafana was verified afterward using a copy of the run's retained ClickHouse volume. The same UTC range was applied to the provisioned dashboard and to direct SQL against `wiki.wiki_metrics_1m FINAL`. All 19 time-series points matched by minute and count. The dashboard also matched the SQL total, peak minute, and latest finalized minute.
+
+The edit at **17:44:40 UTC** appeared in detail. The last observed watermark was **17:44:09.999 UTC**, ahead of the start of the minute and still before its **17:45:00 UTC** close. All four dashboard queries returned no rows when the verification range covered only that open minute.

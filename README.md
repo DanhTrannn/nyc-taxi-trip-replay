@@ -100,6 +100,14 @@ The walkthrough uses synthetic input from January 2, 2020. Open the dashboard, i
 
 ![Grafana shows three finalized edits at 10:00 UTC before and after late edit D appears in ClickHouse](docs/images/grafana-kpi-verification.gif)
 
+### 30-minute live observation
+
+On December 12, 2026, a 30-minute Wikimedia run on commit `234bb7a` recorded **31 Kafka acknowledgments and 31 matching edit IDs in ClickHouse**. Grafana matched SQL across all four dashboard panels. It showed **30 finalized edits across 19 minutes**, a peak of **4 edits at 17:29 UTC**, and a latest finalized minute of **17:42 UTC**.
+
+One edit remained in an open window. Kafka backlog was zero at the final observation, and Flink recorded no restarts. The producer logged one reconnect without a cursor, leaving source coverage during that reconnect uncertain. [Observation and verification details](docs/data.md#5-live-observation)
+
+![Grafana dashboard for the 30-minute Wikimedia run, showing 30 finalized edits, a peak of 4 at 17:29 UTC, and the latest finalized minute at 17:42 UTC](docs/images/grafana-live-30min.png)
+
 ### Monitor or recover a job
 
 Use `scripts/flink_status.py` with the exact Job ID to inspect counters, watermark progress, and checkpoints. Add `--watch` to monitor changes and get an alert when `future_events` increases. Checkpoints run every five seconds by default. The recovery guide covers TaskManager restart evidence, savepoint restore, and KPI publication from an isolated replay. [Operations](docs/operations.md) · [Recovery and replay](docs/recovery.md)
