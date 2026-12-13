@@ -80,8 +80,11 @@ def replay(args, stop):
     import duckdb
     from confluent_kafka import Producer
 
+    digest = hashlib.sha256()
     with args.file.open("rb") as file:
-        source_hash = hashlib.file_digest(file, "sha256").hexdigest()
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(block)
+    source_hash = digest.hexdigest()
     scope = f"{source_hash}:{args.start.isoformat()}:{args.end.isoformat()}"
     cursor = Cursor(args.cursor_file, scope, args.topic) if args.cursor_file else None
     cursor_value = cursor.latest if cursor and cursor.latest is not None else "0"

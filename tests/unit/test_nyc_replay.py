@@ -1,6 +1,7 @@
 import argparse
 from contextlib import nullcontext
 from datetime import datetime, timezone
+import hashlib
 import json
 import sys
 from threading import Event
@@ -77,7 +78,9 @@ def test_unknown_trip_dimensions_remain_null():
 
 def test_replay_resumes_at_the_first_unacknowledged_trip(tmp_path, monkeypatch):
     file = tmp_path / "trips.parquet"
-    file.write_bytes(b"fixture")
+    contents = b"fixture" * 200_000
+    file.write_bytes(contents)
+    expected_hash = hashlib.sha256(contents).hexdigest()
     local_time = datetime(2023, 1, 10, 8)
     rows = [(index, local_time, local_time, 1, 1, 0.0, 0.0) for index in (50, 51)]
 
@@ -103,7 +106,9 @@ def test_replay_resumes_at_the_first_unacknowledged_trip(tmp_path, monkeypatch):
     sent = []
 
     def publish(_producer, _topic, trip, _timeout):
-        sent.append(trip["trip_id"].split("_")[1])
+        source_hash, row_number = trip["trip_id"].split("_")
+        assert source_hash == expected_hash
+        sent.append(row_number)
         if sent == ["50", "51"]:
             raise taxi_replay.KafkaPublishError("ACK missing")
 
