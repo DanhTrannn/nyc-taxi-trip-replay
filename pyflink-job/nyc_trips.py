@@ -11,19 +11,18 @@ from pyflink.datastream.connectors.kafka import KafkaOffsetsInitializer, KafkaSo
 from pyflink.datastream.functions import ProcessFunction, ProcessWindowFunction
 from pyflink.datastream.window import TumblingEventTimeWindows
 
-from nyc_schema import parse_trip
-from operators import (
+from trip_schema import parse_trip
+from trip_operators import (
     LATE,
     MIN_WATERMARK,
-    CountEdits,
+    CountTrips,
     CountLate,
     Deduplicate,
     EventTimestampAssigner,
     ProtectFinalizedMinutes,
     configure_checkpoints,
 )
-from schema import is_future_event
-from sink import WriteRows, add_discarding_sink
+from clickhouse_sink import WriteTripRows, add_discarding_sink
 
 
 class ParseTrips(ProcessFunction):
@@ -37,7 +36,7 @@ class ParseTrips(ProcessFunction):
         kafka_time = context.timestamp()
         if trip is None or kafka_time is None or kafka_time < 0:
             self.invalid.inc()
-        elif is_future_event(trip["event_time_ms"], kafka_time, 15_000):
+        elif trip["event_time_ms"] > kafka_time + 15_000:
             self.future.inc()
         else:
             yield trip
@@ -90,7 +89,7 @@ def main():
         )
         .uid("nyc-event-time")
     )
-    details = trips.map(WriteRows("trip_events", "nyc"), Types.PICKLED_BYTE_ARRAY())
+    details = trips.map(WriteTripRows("trip_events"), Types.PICKLED_BYTE_ARRAY())
     details.name("write-trip-events").uid("write-trip-events")
     add_discarding_sink(details, "clickhouse-trip-events").set_parallelism(1)
     protected = (
@@ -104,11 +103,11 @@ def main():
         .window(TumblingEventTimeWindows.of(Time.minutes(1)))
         .allowed_lateness(0)
         .side_output_late_data(LATE)
-        .aggregate(CountEdits(), CountTripMinute())
+        .aggregate(CountTrips(), CountTripMinute())
         .name("finalized-minute-kpi")
         .uid("nyc-finalized-minute-kpi")
     )
-    rows = counts.map(WriteRows("trips_completed_1m", "nyc"), Types.PICKLED_BYTE_ARRAY())
+    rows = counts.map(WriteTripRows("trips_completed_1m"), Types.PICKLED_BYTE_ARRAY())
     rows.name("write-trip-minutes").uid("write-trip-minutes")
     add_discarding_sink(rows, "clickhouse-trip-minutes").set_parallelism(1)
     late = counts.get_side_output(LATE).process(CountLate()).name("nyc-late").uid("nyc-late")

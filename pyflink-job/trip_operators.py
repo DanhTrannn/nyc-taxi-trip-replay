@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 from pyflink.common import Configuration, Types
 from pyflink.common.time import Time
 from pyflink.common.watermark_strategy import TimestampAssigner
@@ -8,12 +6,9 @@ from pyflink.datastream.functions import (
     AggregateFunction,
     KeyedProcessFunction,
     ProcessFunction,
-    ProcessWindowFunction,
 )
 from pyflink.datastream.output_tag import OutputTag
 from pyflink.datastream.state import StateTtlConfig, ValueStateDescriptor
-
-from schema import is_future_event, parse_event
 
 LATE = OutputTag("late-events", Types.PICKLED_BYTE_ARRAY())
 MINUTE_MS = 60_000
@@ -32,40 +27,6 @@ def configure_checkpoints(env):
     checkpoint = env.get_checkpoint_config()
     checkpoint.set_checkpointing_mode(CheckpointingMode.EXACTLY_ONCE)
     checkpoint.set_checkpoint_storage_dir("file:///opt/flink/checkpoints")
-
-
-class ParseEvents(ProcessFunction):
-    def open(self, runtime_context):
-        self.invalid = runtime_context.get_metrics_group().counter("invalid_events")
-
-    def process_element(self, raw, context):
-        event = parse_event(raw)
-        kafka_timestamp_ms = context.timestamp()
-        if event is None or kafka_timestamp_ms is None or kafka_timestamp_ms < 0:
-            self.invalid.inc()
-        else:
-            event["kafka_timestamp_ms"] = kafka_timestamp_ms
-            yield event
-
-
-class ScopeFilter(ProcessFunction):
-    def __init__(self, future_skew_seconds):
-        self.future_skew_ms = future_skew_seconds * 1000
-
-    def open(self, runtime_context):
-        metrics = runtime_context.get_metrics_group()
-        self.filtered = metrics.counter("filtered_events")
-        self.future = metrics.counter("future_events")
-
-    def process_element(self, event, _context):
-        if event["wiki"] != "viwiki" or event["namespace"] != 0 or event["type"] != "edit":
-            self.filtered.inc()
-        elif is_future_event(
-            event["event_time_ms"], event["kafka_timestamp_ms"], self.future_skew_ms
-        ):
-            self.future.inc()
-        else:
-            yield event
 
 
 class Deduplicate(KeyedProcessFunction):
@@ -126,7 +87,7 @@ class ProtectFinalizedMinutes(KeyedProcessFunction):
         return ()
 
 
-class CountEdits(AggregateFunction):
+class CountTrips(AggregateFunction):
     def create_accumulator(self):
         return 0
 
@@ -138,17 +99,6 @@ class CountEdits(AggregateFunction):
 
     def merge(self, left, right):
         return left + right
-
-
-class AttachWindow(ProcessWindowFunction):
-    def process(self, wiki, context, counts):
-        yield {
-            "wiki": wiki,
-            "window_start": datetime.fromtimestamp(
-                context.window().start // 1000, timezone.utc
-            ).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-            "edit_count": next(iter(counts)),
-        }
 
 
 class CountLate(ProcessFunction):

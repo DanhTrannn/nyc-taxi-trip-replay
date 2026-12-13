@@ -12,7 +12,6 @@ from urllib.request import urlopen
 
 COUNTERS = (
     "invalid_events",
-    "filtered_events",
     "duplicate_events",
     "late_events",
     "future_events",

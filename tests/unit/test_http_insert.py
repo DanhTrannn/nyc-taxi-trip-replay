@@ -32,7 +32,7 @@ def test_transient_insert_error_retries_then_reads_response(
     monkeypatch.setattr(http_insert, "urlopen", send)
     monkeypatch.setattr(http_insert.time, "sleep", sleep)
 
-    http_insert.insert_with_retry(request_to_clickhouse, "wiki_events", on_retry)
+    http_insert.insert_with_retry(request_to_clickhouse, "trip_events", on_retry)
 
     assert send.call_args_list == [call(request_to_clickhouse, timeout=5)] * 2
     response.__enter__.return_value.read.assert_called_once_with()
@@ -65,9 +65,9 @@ def test_permanent_insert_error_stops_without_exposing_payload(
     monkeypatch.setattr(http_insert.time, "sleep", sleep)
 
     with pytest.raises(RuntimeError) as failure:
-        http_insert.insert_with_retry(request_to_clickhouse, "wiki_events", on_retry)
+        http_insert.insert_with_retry(request_to_clickhouse, "trip_events", on_retry)
 
-    assert str(failure.value) == f"ClickHouse wiki_events insert rejected ({diagnostic})"
+    assert str(failure.value) == f"ClickHouse trip_events insert rejected ({diagnostic})"
     assert "private-" not in "".join(traceback.format_exception(failure.value))
     assert body.closed
     send.assert_called_once_with(request_to_clickhouse, timeout=5)
@@ -83,7 +83,7 @@ def test_insert_retry_budget_is_bounded(monkeypatch, request_to_clickhouse):
     monkeypatch.setattr(http_insert.time, "sleep", sleep)
 
     with pytest.raises(RuntimeError, match=r"insert retries exhausted \(TimeoutError\)") as failure:
-        http_insert.insert_with_retry(request_to_clickhouse, "wiki_events", on_retry)
+        http_insert.insert_with_retry(request_to_clickhouse, "trip_events", on_retry)
 
     assert "private-timeout" not in "".join(traceback.format_exception(failure.value))
     assert send.call_count == 8

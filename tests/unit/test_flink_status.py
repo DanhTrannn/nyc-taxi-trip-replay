@@ -69,7 +69,7 @@ def test_snapshot_reads_clickhouse_writer_metrics():
     responses = {
         "/jobs/test": {
             "state": "RUNNING",
-            "vertices": [{"id": "writer", "name": "write-wiki-events"}],
+            "vertices": [{"id": "writer", "name": "write-trip-events"}],
         },
         "/jobs/test/checkpoints": {},
         "/jobs/test/metrics": [],
@@ -105,7 +105,7 @@ def test_first_future_count_only_uses_a_matching_attempt(attempt, expected):
 
 def test_metrics_distinguishes_explicit_zero_from_a_missing_counter():
     entries = [{"id": "filter.invalid_events", "value": "0"}]
-    assert metrics(lambda _path: entries, "/metrics", ("invalid_events", "filtered_events")) == {
+    assert metrics(lambda _path: entries, "/metrics", ("invalid_events", "future_events")) == {
         "invalid_events": [0],
-        "filtered_events": [],
+        "future_events": [],
     }

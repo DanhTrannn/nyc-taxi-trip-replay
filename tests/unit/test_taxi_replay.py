@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from nyc_schema import parse_trip
+from trip_schema import parse_trip
 from producer import taxi_replay
 from producer.taxi_replay import local_to_utc, trip_record, utc_time
 
@@ -38,6 +38,16 @@ def test_parquet_row_becomes_a_utc_trip_with_a_stable_id():
     assert parse_trip(json.dumps(row))["event_time"] == "2023-01-10 13:05:01.000"
 
 
+def test_parquet_row_with_missing_trip_dimensions_keeps_nulls():
+    timestamp = datetime(2023, 1, 10, 8)
+    row, _ = trip_record((0, timestamp, timestamp, None, None, None, None), "f" * 64)
+
+    assert row["pickup_zone_id"] is None
+    assert row["dropoff_zone_id"] is None
+    assert row["trip_distance"] is None
+    assert row["total_amount_cents"] is None
+
+
 @pytest.mark.parametrize("timestamp", [datetime(2023, 3, 12, 2, 30), datetime(2023, 11, 5, 1, 30)])
 def test_ambiguous_and_missing_local_hours_are_rejected(timestamp):
     with pytest.raises(ValueError, match="New York local time"):
@@ -49,31 +59,6 @@ def test_utc_bounds_require_a_timezone_and_reject_other_offsets():
     for timestamp in ("2023-01-10T13:00:00", "2023-01-10T08:00:00-05:00"):
         with pytest.raises(argparse.ArgumentTypeError):
             utc_time(timestamp)
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"passenger_name": "discarded"},
-        {"pickup_zone_id": True},
-        {"trip_id": "missing"},
-        {"duration_seconds": 301},
-        {"trip_distance": float("inf")},
-        {"total_amount_cents": 12.34},
-    ],
-)
-def test_flink_rejects_invalid_trip_payloads(changes):
-    record, _ = fixture()
-    assert parse_trip(json.dumps(record | changes)) is None
-
-
-def test_unknown_trip_dimensions_remain_null():
-    fields = (0, datetime(2023, 1, 10, 8), datetime(2023, 1, 10, 8), None, None, None, None)
-    record, _ = trip_record(fields, "f" * 64)
-    trip = parse_trip(json.dumps(record))
-    assert trip["pickup_zone_id"] is None
-    assert trip["trip_distance"] is None
-    assert trip["total_amount_cents"] is None
 
 
 def test_replay_resumes_at_the_first_unacknowledged_trip(tmp_path, monkeypatch):

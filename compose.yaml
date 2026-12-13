@@ -28,7 +28,7 @@ services:
       - kafka-data:/var/lib/kafka/data
 
   jobmanager:
-    image: wikipedia-edit-stream-flink:1.20.3-pyflink
+    image: nyc-taxi-replay-flink:1.20.3-pyflink
     build:
       context: ./pyflink-job
     command: jobmanager
@@ -40,7 +40,6 @@ services:
         python.client.executable: /opt/pyflink/venv/bin/python3
         python.executable: /opt/pyflink/venv/bin/python3
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      FUTURE_EVENT_SKEW_SECONDS: "${FUTURE_EVENT_SKEW_SECONDS:-15}"
     volumes:
       - ./pyflink-job:/opt/flink/local-job:ro
       - flink-checkpoints:/opt/flink/checkpoints
@@ -53,7 +52,7 @@ services:
       retries: 24
 
   taskmanager:
-    image: wikipedia-edit-stream-flink:1.20.3-pyflink
+    image: nyc-taxi-replay-flink:1.20.3-pyflink
     build:
       context: ./pyflink-job
     command: taskmanager
@@ -89,25 +88,6 @@ services:
       - ./data:/data:ro
       - taxi-replay-state:/state
 
-  wiki-producer:
-    extends:
-      service: producer
-    profiles: [wiki-producer]
-    entrypoint: ["python", "/app/producer.py"]
-    environment:
-      KAFKA_TOPIC: ${KAFKA_TOPIC:-wiki-events}
-      WIKIMEDIA_CONTACT: ${WIKIMEDIA_CONTACT:-}
-
-  producer-service:
-    extends:
-      service: wiki-producer
-    profiles: [producer-service]
-    command: ["--cursor-file", "/var/lib/wiki-producer/cursor.json"]
-    restart: "on-failure:5"
-    stop_grace_period: 30s
-    volumes:
-      - producer-cursor:/var/lib/wiki-producer
-
   clickhouse:
     image: clickhouse/clickhouse-server:24.8.14.39-alpine
     environment:
@@ -118,12 +98,10 @@ services:
       - clickhouse-data:/var/lib/clickhouse
       - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
       - ./clickhouse/users.d/00-default-loopback.xml:/etc/clickhouse-server/users.d/zz-default-loopback.xml:ro
-      - ./clickhouse/ready.sh:/opt/wiki/clickhouse-ready.sh:ro
-      - ./clickhouse/check-password.sh:/opt/wiki/check-password.sh:ro
-      - ./clickhouse/kafka-output/config.xml:/etc/clickhouse-server/config.d/wiki-kafka.xml:ro
-      - ./clickhouse/kafka-output/init.sql:/opt/wiki/kafka-output.sql:ro
+      - ./clickhouse/check-readiness.sh:/opt/nyc/check-readiness.sh:ro
+      - ./clickhouse/check-password.sh:/opt/nyc/check-password.sh:ro
     healthcheck:
-      test: [CMD-SHELL, "/bin/sh /opt/wiki/clickhouse-ready.sh"]
+      test: [CMD-SHELL, "/bin/sh /opt/nyc/check-readiness.sh"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -151,7 +129,6 @@ volumes:
   kafka-data:
   clickhouse-data:
   flink-checkpoints:
-  producer-cursor:
   taxi-replay-state:
 
 secrets:

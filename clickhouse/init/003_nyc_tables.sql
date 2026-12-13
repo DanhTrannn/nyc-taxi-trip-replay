@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS nyc.trips_completed_1m
 ENGINE = ReplacingMergeTree
 ORDER BY window_start;
 
-GRANT SELECT ON nyc.* TO wiki_admin;
 GRANT INSERT ON nyc.trip_events TO flink_writer;
 GRANT INSERT ON nyc.trips_completed_1m TO flink_writer;
 GRANT SELECT(window_start) ON nyc.trips_completed_1m TO flink_writer;

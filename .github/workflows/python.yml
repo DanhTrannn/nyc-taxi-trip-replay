@@ -19,8 +19,8 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
-      - run: ruff check producer pyflink-job clickhouse scripts tests/unit
-      - run: ruff format --check producer pyflink-job clickhouse scripts tests/unit
+      - run: ruff check producer pyflink-job scripts tests/unit
+      - run: ruff format --check producer pyflink-job scripts tests/unit
       - run: python -m pytest
   configuration:
     runs-on: ubuntu-latest

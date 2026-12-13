@@ -5,7 +5,7 @@
     password=${GRAFANA_CLICKHOUSE_PASSWORD:-}
     [ -n "$password" ] || exit 0
 
-    if ! printf '%s\n' "$password" | sh /opt/wiki/check-password.sh; then
+    if ! printf '%s\n' "$password" | sh /opt/nyc/check-password.sh; then
         echo 'GRAFANA_CLICKHOUSE_PASSWORD must be 64 lowercase hex characters' >&2
         exit 2
     fi
@@ -13,7 +13,6 @@
     if ! clickhouse-client --host 127.0.0.1 --user default --multiquery >/dev/null 2>&1 <<SQL
 CREATE USER IF NOT EXISTS grafana_reader IDENTIFIED WITH sha256_password BY '$password' SETTINGS readonly = 1;
 ALTER USER grafana_reader SETTINGS readonly = 1, max_execution_time CHANGEABLE_IN_READONLY;
-GRANT SELECT ON wiki.wiki_metrics_1m TO grafana_reader;
 GRANT SELECT ON nyc.trip_events TO grafana_reader;
 GRANT SELECT ON nyc.trips_completed_1m TO grafana_reader;
 SQL

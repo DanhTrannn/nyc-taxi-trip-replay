@@ -3,8 +3,6 @@ import json
 import math
 import re
 
-from schema import reject_json_constant, unique_object
-
 TRIP_FIELDS = {
     "trip_id",
     "pickup_time",
@@ -17,6 +15,19 @@ TRIP_FIELDS = {
 }
 TRIP_ID = re.compile(r"[0-9a-f]{64}_[0-9]{1,20}")
 UTC_MILLISECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
+
+
+def reject_json_constant(_value: str) -> None:
+    raise ValueError("invalid JSON number")
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
 
 
 def read_timestamp(value):

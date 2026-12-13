@@ -1,7 +1,7 @@
 apiVersion: 1
 
 providers:
-  - name: wikipedia
+  - name: nyc-taxi-replay
     type: file
     allowUiUpdates: false
     options:

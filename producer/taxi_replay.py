@@ -14,11 +14,11 @@ import time
 from zoneinfo import ZoneInfo
 
 if __package__:
-    from .cursor import Cursor
-    from .producer import KafkaPublishError, publish_with_ack
+    from .replay_cursor import ReplayCursor
+    from .kafka_delivery import KafkaPublishError, publish_with_ack
 else:
-    from cursor import Cursor
-    from producer import KafkaPublishError, publish_with_ack
+    from replay_cursor import ReplayCursor
+    from kafka_delivery import KafkaPublishError, publish_with_ack
 
 NYC = ZoneInfo("America/New_York")
 
@@ -86,11 +86,8 @@ def replay(args, stop):
             digest.update(block)
     source_hash = digest.hexdigest()
     scope = f"{source_hash}:{args.start.isoformat()}:{args.end.isoformat()}"
-    cursor = Cursor(args.cursor_file, scope, args.topic) if args.cursor_file else None
-    cursor_value = cursor.latest if cursor and cursor.latest is not None else "0"
-    if not cursor_value.isascii() or not cursor_value.isdecimal() or len(cursor_value) > 20:
-        raise ValueError("invalid replay cursor")
-    resume_at = int(cursor_value)
+    cursor = ReplayCursor(args.cursor_file, scope, args.topic) if args.cursor_file else None
+    resume_at = int(cursor.latest or "0") if cursor else 0
     local_bounds = sorted(
         value.astimezone(NYC).replace(tzinfo=None) for value in (args.start, args.end)
     )

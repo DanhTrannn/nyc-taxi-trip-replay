@@ -2,7 +2,7 @@
 set -eu
 
 for table in trip_events trips_completed_1m; do
-    clickhouse-client --user wiki_admin --query "SELECT * FROM nyc.${table} LIMIT 0" >/dev/null
+    clickhouse-client --user default --query "SELECT * FROM nyc.${table} LIMIT 0" >/dev/null
 done
 
 CLICKHOUSE_PASSWORD="$FLINK_WRITER_PASSWORD" clickhouse-client \
