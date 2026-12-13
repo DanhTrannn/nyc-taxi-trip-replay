@@ -64,6 +64,8 @@ A bounded replay of January 10, 2023, from 13:00 to 14:00 UTC produced **4,629 K
 
 In a separate streaming fixture, a late trip raised the detail count for the minute to **4** while the finalized KPI stayed at **3**. Restarting the TaskManager restored checkpoint 3 and preserved deduplication state. [Verification details](docs/data.md#verification)
 
+The January 2023 replay processed **3,066,121 trips**. Parquet, ClickHouse, and Grafana agreed on all **44,582 populated minutes**. Kafka publishing averaged **17,356 trips/s**, and the bounded Flink and ClickHouse phase averaged **1,416 trips/s**. [Monthly measurement and reproduction](docs/operations.md#january-2023-result)
+
 ## Development checks
 
 ```sh
