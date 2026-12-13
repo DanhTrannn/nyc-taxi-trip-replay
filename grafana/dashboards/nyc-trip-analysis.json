@@ -1,0 +1,154 @@
+{
+  "uid": "nyc-trip-analysis",
+  "title": "NYC Yellow Taxi Trip Analysis",
+  "description": "Trip detail from nyc.trip_events, including late arrivals. All panels use drop-off time in UTC.",
+  "timezone": "utc",
+  "schemaVersion": 41,
+  "editable": false,
+  "time": {
+    "from": "2023-01-10T13:00:00.000Z",
+    "to": "2023-01-10T14:00:00.000Z"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Top 10 pickup zones",
+      "description": "Ranks known pickup zone IDs by number of observed trips.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse-kpi"
+      },
+      "gridPos": {
+        "h": 13,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "pickup_zone_id" },
+            "properties": [{ "id": "displayName", "value": "Pickup zone ID" }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "trips" },
+            "properties": [{ "id": "displayName", "value": "Trips" }]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse-kpi"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 0,
+          "rawSql": "SELECT pickup_zone_id, count() AS trips FROM nyc.trip_events FINAL WHERE isNotNull(pickup_zone_id) AND $__timeFilter_ms(event_time) GROUP BY pickup_zone_id ORDER BY trips DESC, pickup_zone_id LIMIT 10"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "P95 trip duration by UTC hour",
+      "description": "Approximate 95th percentile of trip duration for each UTC drop-off hour. A partial first hour is plotted at the start of the selected range.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse-kpi"
+      },
+      "gridPos": {
+        "h": 13,
+        "w": 16,
+        "x": 8,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "P95 duration",
+          "unit": "suffix: s",
+          "decimals": 1,
+          "custom": {
+            "showPoints": "always",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse-kpi"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 1,
+          "rawSql": "SELECT greatest(toDateTime64(toStartOfHour(event_time), 3, 'UTC'), $__fromTime_ms) AS time, quantileTDigest(0.95)(duration_seconds) AS p95_seconds FROM nyc.trip_events FINAL WHERE $__timeFilter_ms(event_time) GROUP BY time ORDER BY time"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Total trip amount by UTC day",
+      "description": "Net amount in USD within the selected range, including negative amounts.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse-kpi"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "date_utc" },
+            "properties": [
+              { "id": "displayName", "value": "UTC date" },
+              { "id": "unit", "value": "time:YYYY-MM-DD" }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "total_usd" },
+            "properties": [
+              { "id": "displayName", "value": "Total (USD)" },
+              { "id": "unit", "value": "currencyUSD" },
+              { "id": "decimals", "value": 2 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "known_amounts" },
+            "properties": [{ "id": "displayName", "value": "Trips with known amount" }]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse-kpi"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 0,
+          "rawSql": "SELECT toDate(event_time) AS date_utc, sum(total_amount_cents) / 100 AS total_usd, count(total_amount_cents) AS known_amounts FROM nyc.trip_events FINAL WHERE $__timeFilter_ms(event_time) GROUP BY date_utc ORDER BY date_utc"
+        }
+      ]
+    }
+  ],
+  "tags": [
+    "nyc",
+    "historical-replay"
+  ]
+}
