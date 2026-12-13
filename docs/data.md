@@ -1,73 +1,28 @@
-# Data and KPI
+# NYC trip data and KPI
 
-The producer creates the Kafka payload, and the PyFlink parser validates it before the operators process it. The ClickHouse schema and Grafana queries define how the results are stored and displayed. [Producer](../producer/producer.py) · [Parser](../pyflink-job/schema.py) · [Flink operators](../pyflink-job/operators.py) · [ClickHouse schema](../clickhouse/init/003-wiki-tables.sql) · [Grafana queries](../grafana/dashboards/wiki-edits.json)
-
-## 1. Source and Kafka contract
-
-The producer takes `event_id` from Wikimedia's `meta.id` and converts Wikimedia's Unix timestamp in seconds to UTC. The Kafka payload contains the five fields below. The contract excludes article titles, editor identities, IP addresses, and comments.
-
-```json
-{"event_id":"A","event_time":"2020-01-02T10:00:05Z","wiki":"viwiki","namespace":0,"type":"edit"}
-```
+The input is NYC TLC Yellow Taxi trip history. A replayed event represents one completed trip selected by drop-off time. The reference file is January 2023. [NYC data catalog](https://catalog.data.gov/dataset/2023-yellow-taxi-trip-data)
 
 | Field | Rule |
 | --- | --- |
-| `event_id` | A string of 1–128 characters drawn from `A–Z`, `a–z`, `0–9`, `_`, and `-`. Records without a source ID are dropped. |
-| `event_time` | An ISO 8601 timestamp with seconds and either `Z` or a `±HH:MM` offset. Flink normalizes the timestamp to UTC at millisecond precision. For example, `17:00:05.5+07:00` becomes `10:00:05.500 UTC`. |
-| `wiki` | A nonempty string. The KPI uses `viwiki`. |
-| `namespace` | A signed 32-bit integer. The KPI uses `0` for the article namespace. |
-| `type` | A nonempty string. The KPI uses `edit`. |
+| `trip_id` | SHA-256 of the Parquet file followed by its original file row index. The identity is local to that file version. |
+| `pickup_time`, `event_time` | Pickup and drop-off respectively, emitted as UTC to the millisecond. |
+| `pickup_zone_id`, `dropoff_zone_id` | Optional positive TLC zone identifiers. |
+| `duration_seconds` | Whole seconds between the normalized pickup and drop-off times. |
+| `trip_distance` | Optional distance as recorded by TLC, in miles. |
+| `total_amount_cents` | Optional TLC total amount in integer US cents. Negative amounts remain signed. |
 
-Records sent directly to Kafka undergo the same checks. The parser rejects malformed JSON, duplicate keys, incorrect field types, and objects with missing or extra fields.
+The producer interprets the timezone-free Parquet timestamps as New York local time. Ambiguous or nonexistent times and records with a pickup after drop-off are rejected. Missing analytical fields remain null. The selection and playback order are stable for a given file and window. The Kafka contract includes only the fields above.
 
-## 2. Which records count
+## Finalized minutes and observed detail
 
-| Flink counter | When it increments | Result |
-| --- | --- | --- |
-| `invalid_events` | Invalid JSON or fields, or a missing Kafka record timestamp | Drop during parsing. |
-| `filtered_events` | A valid record outside the wiki, namespace, or edit-type scope | Drop before deduplication. |
-| `future_events` | An in-scope record whose `event_time` leads the Kafka record timestamp by more than the configured threshold, which defaults to 15 seconds | Drop before deduplication and watermark assignment. |
-| `duplicate_events` | An `event_id` is already in unexpired state | Drop before detail writes and KPI aggregation. |
-| `late_events` | A valid, unique edit reaches the KPI branch after its window has closed | Write the detail row and keep the finalized count. |
+`nyc.trip_events` contains observed trips, including late arrivals. `nyc.trips_completed_1m` holds the trip count per finalized UTC minute. Flink closes the minute based on drop-off time and its watermark. A trip that arrives after its minute closes can increase the detail count for that minute. The finalized KPI keeps the earlier count.
 
-The broker uses `LogAppendTime` for new records by default. Older records keep their stored timestamps. A topic override can use the producer's `CreateTime`. The same Kafka record and threshold yield the same timestamp-filter decision during replay. [Threshold configuration](setup.md#1-prerequisites)
+The producer can resend the same trip ID when delivery or cursor persistence is interrupted. Flink deduplicates by ID for 24 hours of processing time. ClickHouse uses `ReplacingMergeTree` and reads with `FINAL` to reconcile duplicate physical rows with the same storage key.
 
-## 3. ClickHouse tables and KPI
+The NYC dashboard displays finalized counts per minute, their total, the peak, and the latest finalized minute. Separate panels use observed trip detail to display the top pickup zone IDs, approximate p95 duration in seconds, and the net amount in USD by UTC day. The amount panel includes a count of known amounts.
 
-| Table | What one row represents | Sorting key |
-| --- | --- | --- |
-| `wiki.wiki_events` | One valid in-scope edit. The type of `event_time` is `DateTime64(3, 'UTC')`. | `(wiki, event_time, event_id)` |
-| `wiki.wiki_metrics_1m` | The `edit_count` for one finalized UTC minute. `window_start` marks the start of that minute. | `(wiki, window_start)` |
+## Verification
 
-The window `[10:00:00, 10:01:00)` includes edits from `10:00:00` up to, but excluding, `10:01:00`. Flink counts valid, unique edits that reach the window before it closes. Detail rows can appear while the minute is still open.
+For the January 10, 2023 sample from 13:00 to 14:00 UTC, the bounded job and Grafana matched the direct Parquet reference for every finalized minute. All 4,629 acknowledged trips appeared in ClickHouse. A second producer run using the completed cursor acknowledged zero additional trips.
 
-Both tables use `ReplacingMergeTree`. `FINAL` consolidates rows with the same sorting key at query time. Flink deduplicates earlier by `event_id`. When verifying a KPI, check both the count value and the number of rows returned.
-
-For 24 hours of processing time after an ID is accepted, Flink keeps the first edit and drops later records with that ID, including records with a different timestamp. After that state expires, Flink can accept the ID again. An identical detail key still collapses under `FINAL`. A different timestamp produces a separate detail row.
-
-Grafana reads finalized counts through `FINAL`. It calculates the total, peak minute, and latest finalized minute over the selected UTC range. If two minutes tie for peak activity, Grafana shows the more recent one. A range without finalized results appears blank.
-
-The Kafka output experiment uses the same detail and KPI row formats in its separate `wiki_kafka` database. Its guide includes SQL queries for those tables. [Kafka output experiment](kafka-output.md)
-
-<a id="4-doi-soat-mot-phut"></a>
-
-## 4. Verify one minute
-
-The walkthrough uses synthetic records from January 2, 2020. The table lists those records in arrival order.
-
-| Record | Event time (UTC) | Result |
-| --- | --- | --- |
-| A, B, C | `10:00:05`, `10:00:20`, `10:00:10` | C arrives out of order while the window is still open. All three edits count. |
-| A sent again | `10:00:05` | Flink drops the duplicate ID. |
-| W | `10:01:40` | The watermark moves past the end of the `10:00` minute, which finalizes at `3`. W belongs to the next minute. |
-| D, sent after verifying the KPI is `3` | `10:00:50` | D appears in the detail table. The KPI for `10:00` remains `3`. |
-
-After D arrives, a detail query for the minute returns A, B, C, and D. [Grafana and SQL walkthrough](../README.md#dashboard)
-
-## 5. Live observation
-
-The producer listened to Wikimedia from **17:16:07 to 17:46:08 UTC on December 12, 2026**, on commit `234bb7a`. All acknowledged IDs matched the ClickHouse detail rows in both directions. Two samples after producer exit showed zero Kafka backlog and the same detail count. Flink reported checkpoint `378` and zero restarts at the final sample.
-
-Grafana was verified afterward using a copy of the run's retained ClickHouse volume. The same UTC range was applied to the provisioned dashboard and to direct SQL against `wiki.wiki_metrics_1m FINAL`. All 19 time-series points matched by minute and count. The dashboard also matched the SQL total, peak minute, and latest finalized minute.
-
-The edit at **17:44:40 UTC** appeared in detail. The last observed watermark was **17:44:09.999 UTC**, ahead of the start of the minute and still before its **17:45:00 UTC** close. All four dashboard queries returned no rows when the verification range covered only that open minute.
+Grafana's top ten pickup zones matched the Parquet reference. The total amount was **$110,636.61** across 4,629 known amounts. The approximate p95 from ClickHouse was **2,228.6 seconds**, compared with an exact continuous p95 of **2,228 seconds** in the reference query. These amounts describe the selected hour, grouped under its UTC date.

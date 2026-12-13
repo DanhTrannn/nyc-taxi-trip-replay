@@ -1,6 +1,6 @@
-# Kafka output experiment
+# Wikipedia Kafka output experiment
 
-This optional path sends edit details and finalized minute counts from Flink to two Kafka topics. ClickHouse reads them through Kafka Engine tables and materialized views into the separate `wiki_kafka` database. The regular submission writes via HTTP to `wiki`.
+In the Wikipedia pipeline, this optional path sends edit details and finalized minute counts from Flink to two Kafka topics. ClickHouse reads them through Kafka Engine tables and materialized views into the separate `wiki_kafka` database. The regular submission writes via HTTP to `wiki`.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ export COMPOSE_DISABLE_ENV_FILE=1
 export FLINK_UI_PORT=18081
 export CLICKHOUSE_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 make up
-./scripts/submit.sh --topic wiki-kafka-lab --kafka-output
+./scripts/submit.sh --wiki --topic wiki-kafka-lab --kafka-output
 docker compose exec -T jobmanager flink list
 ```
 
