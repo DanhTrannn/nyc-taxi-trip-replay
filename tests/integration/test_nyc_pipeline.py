@@ -97,7 +97,7 @@ class Stack:
         values = self.job(base + "?get=" + ",".join(ids)) if ids else []
         return sum(int(item["value"]) for item in values)
 
-    def panels(self, dashboard):
+    def panels(self, dashboard, *, end_ms=1_673_359_200_000):
         credentials = base64.b64encode(
             f"admin:{self.env['GRAFANA_ADMIN_PASSWORD']}".encode()
         ).decode()
@@ -123,7 +123,7 @@ class Stack:
                 "ds/query",
                 {
                     "from": "1673355600000",
-                    "to": "1673359200000",
+                    "to": str(end_ms),
                     "queries": [target | {"intervalMs": 60_000, "maxDataPoints": 1000}],
                 },
             )["results"][target["refId"]]
@@ -210,6 +210,11 @@ def test_streaming_lateness_and_checkpoint(start_stack):
     stack.publish(late)
     wait_until(lambda: stack.sql(detail), "4\t4")
     assert stack.sql(kpi) == "3"
+    stack.run("make", "grafana-up")
+    start_ms = int(START.timestamp() * 1000)
+    expected_late = [{"time": start_ms, "late_trips": 1}]
+    assert stack.panels("nyc-trips")[8] == expected_late
+    assert stack.panels("nyc-trips", end_ms=start_ms + 25_000)[8] == expected_late
     for operator, metric in [
         ("parse-trips", "invalid_events"),
         ("parse-trips", "future_events"),
@@ -321,6 +326,7 @@ def test_bounded_tail_and_grafana_rollup(start_stack, tmp_path):
     kpi = stack.panels("nyc-trips")
     assert [row["trip_count"] for row in kpi[1]] == [513, 1]
     assert kpi[2] == [{"total_trips": 514}]
+    assert [row["late_trips"] for row in kpi[8]] == [0, 0]
     analysis = stack.panels("nyc-trip-analysis")
     assert analysis[1][0]["zone"] == "Upper East Side North"
     assert analysis[1][0]["borough"] == "Manhattan"
