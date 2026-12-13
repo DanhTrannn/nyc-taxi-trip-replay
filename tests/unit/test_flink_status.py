@@ -1,6 +1,12 @@
 import pytest
 
-from scripts.flink_status import classify, snapshot as observe_job, stalled_source_subtasks
+from scripts.flink_status import (
+    classify,
+    metric_deltas,
+    metrics,
+    snapshot as observe_job,
+    stalled_source_subtasks,
+)
 
 
 def snapshot(out, lag=0, watermark=100, attempt=0, state="RUNNING"):
@@ -84,3 +90,22 @@ def test_snapshot_reads_clickhouse_writer_metrics():
     assert result["subtasks"][0]["metrics"]["clickhouse_retries"] == 2
     assert result["subtasks"][0]["metrics"]["clickhouse_inserts"] == 3
     assert result["subtasks"][0]["metrics"]["clickhouse_insert_time_us"] == 12500
+
+
+@pytest.mark.parametrize(("attempt", "expected"), [(0, 1), (1, None)])
+def test_first_future_count_only_uses_a_matching_attempt(attempt, expected):
+    before = snapshot(5)
+    after = snapshot(6, attempt=attempt)["subtasks"]
+    after[0]["metrics"]["future_events"] = 1
+    assert metric_deltas(before, after, "future_events", first_observation_from_zero=True) == [
+        expected,
+        None,
+    ]
+
+
+def test_metrics_distinguishes_explicit_zero_from_a_missing_counter():
+    entries = [{"id": "filter.invalid_events", "value": "0"}]
+    assert metrics(lambda _path: entries, "/metrics", ("invalid_events", "filtered_events")) == {
+        "invalid_events": [0],
+        "filtered_events": [],
+    }

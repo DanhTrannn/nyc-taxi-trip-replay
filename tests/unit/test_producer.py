@@ -84,6 +84,48 @@ def test_sse_frames_discard_unterminated_frame():
     assert list(producer.iter_sse_frames(["id: cursor\n", "data: partial"])) == []
 
 
+def test_sse_deadline_is_checked_on_comment_lines():
+    checks = iter([False, True])
+    lines = [": ping\n", ": ping\n", "data: too late\n", "\n"]
+    assert list(producer.iter_sse_frames(lines, should_stop=lambda: next(checks))) == []
+
+
+def test_require_ack_reports_an_idle_smoke_run(monkeypatch, caplog):
+    monkeypatch.setattr(sys, "argv", ["producer.py", "--duration", "1", "--require-ack"])
+    monkeypatch.setattr(producer.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(producer, "run", lambda *_: 0)
+    assert producer.main() == 1
+    assert "retryable: the feed may have been idle" in caplog.text
+
+
+def test_uncertain_ack_fails_a_smoke_run(monkeypatch, caplog):
+    args = argparse.Namespace(
+        bootstrap_servers="broker",
+        topic="topic",
+        stream_url="https://example.invalid/sse",
+        cursor_file=None,
+        duration=1,
+        max_events=0,
+        ack_timeout=1,
+    )
+    monkeypatch.setenv("WIKIMEDIA_CONTACT", "ops@example.invalid")
+    monkeypatch.setitem(
+        sys.modules, "confluent_kafka", SimpleNamespace(Producer=lambda _: object())
+    )
+    response = nullcontext([f"data: {json.dumps(edit())}\n", "\n"])
+    monkeypatch.setattr(producer.urllib.request, "urlopen", lambda *_args, **_kwargs: response)
+
+    def fail(*_):
+        raise TimeoutError("private-fixture-ack")
+
+    monkeypatch.setattr(producer, "publish_with_ack", fail)
+    with pytest.raises(producer.KafkaPublishError, match="delivery outcome may be ambiguous"):
+        producer.run(args, threading.Event())
+    assert "kafka_uncertain_deliveries=1" in caplog.text
+    assert "sse_reconnects_without_cursor" not in caplog.text
+    assert "private-fixture-ack" not in caplog.text
+
+
 def test_cursor_coalesces_saves_and_flushes_at_shutdown(tmp_path, monkeypatch):
     now = 100
     monkeypatch.setattr(producer.time, "monotonic", lambda: now)
