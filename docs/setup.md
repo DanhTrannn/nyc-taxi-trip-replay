@@ -54,7 +54,7 @@ curl -fL https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv \
 make zones
 ```
 
-Sign in as `admin` at <http://127.0.0.1:3000>. Open **NYC Yellow Taxi Trip Replay**, select the absolute UTC range for the replay, and choose **5s** auto-refresh to watch the panels update while the producer runs. The README demo covers **2023-01-10 13:00 → 13:10 UTC** and shows **611 trips across nine finalized minutes**. Grafana uses `grafana_reader` to query finalized counts, detail, and the hourly snapshot. [Streaming demo](../README.md#streaming-replay) · [Operations](operations.md)
+Sign in as `admin` at <http://127.0.0.1:3000>. Open **NYC Yellow Taxi Trip Replay**, select the absolute UTC range for the replay, and choose **5s** auto-refresh to watch the panels update while the producer runs. The seeded README demo covers **2023-01-10 13:00 → 13:10 UTC** and shows **555 trips across nine finalized minutes**. Grafana uses `grafana_reader` to query finalized counts, detail, and the hourly snapshot. [Streaming demo](../README.md#streaming-replay) · [Operations](operations.md)
 
 ## 3. Replay trips
 
