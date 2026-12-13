@@ -8,11 +8,12 @@ from pyflink.datastream.functions import (
     ProcessFunction,
 )
 from pyflink.datastream.output_tag import OutputTag
-from pyflink.datastream.state import StateTtlConfig, ValueStateDescriptor
+from pyflink.datastream.state import ListStateDescriptor, StateTtlConfig, ValueStateDescriptor
 
 LATE = OutputTag("late-events", Types.PICKLED_BYTE_ARRAY())
 MINUTE_MS = 60_000
 MIN_WATERMARK = -(2**63)
+END_OF_INPUT = 2**63 - 2
 
 
 def configure_checkpoints(env):
@@ -30,9 +31,12 @@ def configure_checkpoints(env):
 
 
 class Deduplicate(KeyedProcessFunction):
+    def __init__(self, ttl_seconds):
+        self.ttl_seconds = ttl_seconds
+
     def open(self, runtime_context):
         ttl = (
-            StateTtlConfig.new_builder(Time.hours(24))
+            StateTtlConfig.new_builder(Time.seconds(self.ttl_seconds))
             .set_update_type(StateTtlConfig.UpdateType.OnCreateAndWrite)
             .set_state_visibility(StateTtlConfig.StateVisibility.NeverReturnExpired)
             .build()
@@ -53,6 +57,45 @@ class Deduplicate(KeyedProcessFunction):
 class EventTimestampAssigner(TimestampAssigner):
     def extract_timestamp(self, event, _record_timestamp):
         return event["event_time_ms"]
+
+
+class BatchRows(KeyedProcessFunction):
+    def open(self, runtime_context):
+        self.rows = runtime_context.get_list_state(
+            ListStateDescriptor("trip-rows", Types.PICKLED_BYTE_ARRAY())
+        )
+        self.batch = runtime_context.get_state(
+            ValueStateDescriptor("trip-batch", Types.TUPLE([Types.INT(), Types.LONG()]))
+        )
+
+    def process_element(self, row, context):
+        timers = context.timer_service()
+        batch = self.batch.value()
+        if batch is None:
+            count = 0
+            deadline = timers.current_processing_time() + 500
+            timers.register_processing_time_timer(deadline)
+            timers.register_event_time_timer(END_OF_INPUT)
+        else:
+            count, deadline = batch
+        self.rows.add(row)
+        if count + 1 == 512:
+            yield self.flush(timers, deadline)
+        else:
+            self.batch.update((count + 1, deadline))
+
+    def on_timer(self, timestamp, context):
+        batch = self.batch.value()
+        if batch is not None and timestamp in (batch[1], END_OF_INPUT):
+            yield self.flush(context.timer_service(), batch[1])
+
+    def flush(self, timers, deadline):
+        rows = list(self.rows.get())
+        self.rows.clear()
+        self.batch.clear()
+        timers.delete_processing_time_timer(deadline)
+        timers.delete_event_time_timer(END_OF_INPUT)
+        return rows
 
 
 class ProtectFinalizedMinutes(KeyedProcessFunction):

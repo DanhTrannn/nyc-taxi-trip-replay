@@ -1,7 +1,7 @@
 {
   "uid": "nyc-trip-analysis",
   "title": "NYC Yellow Taxi Trip Analysis",
-  "description": "Trip detail from nyc.trip_events, including late arrivals. All panels use drop-off time in UTC.",
+  "description": "Observed trips, including late arrivals. Panels use UTC drop-off time and identify the hourly snapshot where applicable.",
   "timezone": "utc",
   "schemaVersion": 41,
   "editable": false,
@@ -14,7 +14,7 @@
       "id": 1,
       "type": "table",
       "title": "Top 10 pickup zones",
-      "description": "Ranks known pickup zone IDs by number of observed trips.",
+      "description": "Ranks pickup zones from nyc.trip_events and displays their TLC names and boroughs.",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
         "uid": "clickhouse-kpi"
@@ -48,7 +48,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 0,
-          "rawSql": "SELECT pickup_zone_id, count() AS trips FROM nyc.trip_events FINAL WHERE isNotNull(pickup_zone_id) AND $__timeFilter_ms(event_time) GROUP BY pickup_zone_id ORDER BY trips DESC, pickup_zone_id LIMIT 10"
+          "rawSql": "SELECT pickup_zone_id, dictGetOrNull('nyc.zone_lookup', 'zone', toUInt64(assumeNotNull(pickup_zone_id))) AS zone, dictGetOrNull('nyc.zone_lookup', 'borough', toUInt64(assumeNotNull(pickup_zone_id))) AS borough, count() AS trips FROM nyc.trip_events FINAL WHERE isNotNull(pickup_zone_id) AND $__timeFilter_ms(event_time) GROUP BY pickup_zone_id ORDER BY trips DESC, pickup_zone_id LIMIT 10"
         }
       ]
     },
@@ -149,6 +149,42 @@
           "queryType": "table",
           "format": 0,
           "rawSql": "SELECT toDate(event_time) AS date_utc, sum(total_amount_cents) / 100 AS total_usd, count(total_amount_cents) AS known_amounts FROM nyc.trip_events FINAL WHERE $__timeFilter_ms(event_time) GROUP BY date_utc ORDER BY date_utc"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Trips by payment type",
+      "description": "From nyc.trip_events. Reported tips appear in USD. Averages use trips with known values.",
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse-kpi" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 13 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse-kpi" },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 0,
+          "rawSql": "SELECT payment_type, count() AS trips, round(avg(trip_distance), 2) AS avg_miles, round(avg(passenger_count), 2) AS avg_passengers, sum(tip_amount_cents) / 100 AS reported_tip_usd, count(tip_amount_cents) AS known_tips FROM nyc.trip_events FINAL WHERE $__timeFilter_ms(event_time) GROUP BY payment_type ORDER BY trips DESC"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Hourly pickup zone summary",
+      "description": "The latest 200 zone-hour rows from nyc.trip_hourly. Includes whole UTC hours in the selected range. Refreshes every five minutes.",
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse-kpi" },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 21 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse-kpi" },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 0,
+          "rawSql": "SELECT hour_start, zone_id, dictGetOrNull('nyc.zone_lookup', 'zone', toUInt64(zone_id)) AS zone, dictGetOrNull('nyc.zone_lookup', 'borough', toUInt64(zone_id)) AS borough, trips, round(total_miles / nullIf(known_distances, 0), 2) AS avg_miles, amount_cents / 100 AS total_usd FROM nyc.trip_hourly WHERE hour_start >= $__fromTime_ms AND hour_start + INTERVAL 1 HOUR <= $__toTime_ms ORDER BY hour_start DESC, trips DESC, zone_id LIMIT 200"
         }
       ]
     }

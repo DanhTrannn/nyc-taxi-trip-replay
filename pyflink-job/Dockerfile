@@ -26,5 +26,11 @@ RUN set -eux; \
     [ "$(find /opt/flink/lib -maxdepth 1 -type f -name 'flink-python-*.jar' | wc -l)" -eq 1 ]; \
     chown -R flink:flink /opt/pyflink
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpython3.10 \
+    && lib_dir="$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')" \
+    && ln -s libpython3.10.so.1 "$lib_dir/libpython3.10.so" \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PATH="/opt/pyflink/venv/bin:${PATH}"
 USER flink

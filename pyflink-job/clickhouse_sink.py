@@ -29,9 +29,9 @@ class WriteTripRows(MapFunction):
         insert = f"INSERT INTO nyc.{self.table}"
         if self.table == "trips_completed_1m":
             insert += (
-                " SELECT toDateTime64({incoming_minute:String}, 3, 'UTC'), {incoming_count:UInt64} "
-                "WHERE NOT EXISTS (SELECT 1 FROM nyc.trips_completed_1m "
-                "WHERE window_start = toDateTime64({incoming_minute:String}, 3, 'UTC'))"
+                " SELECT toDateTime64(incoming.1, 3, 'UTC') AS incoming_minute, incoming.2 "
+                "FROM (SELECT arrayJoin({rows:Array(Tuple(String, UInt64))}) AS incoming) "
+                "WHERE incoming_minute NOT IN (SELECT window_start FROM nyc.trips_completed_1m)"
             )
         else:
             insert += " FORMAT JSONEachRow"
@@ -39,29 +39,29 @@ class WriteTripRows(MapFunction):
         metrics = runtime_context.get_metrics_group()
         self.retries = metrics.counter("clickhouse_retries")
         self.inserts = metrics.counter("clickhouse_inserts")
+        self.rows = metrics.counter("clickhouse_rows")
         self.insert_time_us = metrics.counter("clickhouse_insert_time_us")
 
-    def map(self, value):
+    def map(self, rows):
         url = self.url
-        if self.table == "trips_completed_1m":
-            url += "&" + urlencode(
-                {
-                    "param_incoming_minute": value["window_start"],
-                    "param_incoming_count": value["trip_count"],
-                }
-            )
-            payload = b""
+        if self.table == "trip_events":
+            rows = [{key: row[key] for key in TRIP_FIELDS} for row in rows]
+            payload = "".join(
+                json.dumps(row, separators=(",", ":")) + "\n" for row in rows
+            ).encode()
         else:
-            row = {key: value[key] for key in TRIP_FIELDS}
-            payload = (json.dumps(row, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
+            parameters = [(row["window_start"], row["trip_count"]) for row in rows]
+            url += "&" + urlencode({"param_rows": str(parameters)})
+            payload = b""
         request = Request(url, data=payload, headers=self.headers, method="POST")
         started = perf_counter_ns()
         self.inserts.inc()
         try:
             insert_with_retry(request, self.table, self.retries.inc)
+            self.rows.inc(len(rows))
         finally:
             self.insert_time_us.inc((perf_counter_ns() - started) // 1_000)
-        return value
+        return len(rows)
 
 
 def add_discarding_sink(stream, name):

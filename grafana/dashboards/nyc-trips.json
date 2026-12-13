@@ -201,7 +201,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 0,
-          "rawSql": "SELECT pickup_zone_id, count() AS trips FROM nyc.trip_events FINAL WHERE isNotNull(pickup_zone_id) AND $__timeFilter_ms(event_time) GROUP BY pickup_zone_id ORDER BY trips DESC, pickup_zone_id LIMIT 10"
+          "rawSql": "SELECT pickup_zone_id, dictGetOrNull('nyc.zone_lookup', 'zone', toUInt64(assumeNotNull(pickup_zone_id))) AS zone, dictGetOrNull('nyc.zone_lookup', 'borough', toUInt64(assumeNotNull(pickup_zone_id))) AS borough, count() AS trips FROM nyc.trip_events FINAL WHERE isNotNull(pickup_zone_id) AND $__timeFilter_ms(event_time) GROUP BY pickup_zone_id ORDER BY trips DESC, pickup_zone_id LIMIT 10"
         }
       ],
       "options": {}
