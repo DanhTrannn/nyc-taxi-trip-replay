@@ -40,4 +40,4 @@ Grafana's top ten pickup zones matched the Parquet reference. The total amount w
 
 ### Seeded ten-minute streaming replay
 
-The January 10 slice from 13:00 to 13:10 UTC was replayed with `--speed 15 --jitter-seconds 90 --seed 9`. There were 306 event-time decreases between adjacent Kafka messages. ClickHouse stored all 666 trips. Across the nine finalized minutes, detail held 611 trips and the KPI held 537, a difference of 74 valid late trips. The count of late trips depends on when the job processes watermark updates.
+The January 10 slice from 13:00 to 13:10 UTC was replayed with `--speed 15 --jitter-seconds 90 --seed 9`. One run saw 306 event-time decreases between adjacent Kafka messages, 537 finalized trips, and 74 late trips. The README recording used the same settings and showed 555 finalized trips and 56 late trips. Both runs stored all 666 trips, with 611 in the nine finalized minutes. The seed fixes the scheduled order, while the timing of watermark updates affects which trips arrive late. [Streaming demo](../README.md#streaming-replay)

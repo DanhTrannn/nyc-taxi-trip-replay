@@ -183,7 +183,7 @@
           "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse-kpi" },
           "editorType": "sql",
           "queryType": "table",
-          "format": 0,
+          "format": 1,
           "rawSql": "SELECT hour_start, zone_id, dictGetOrNull('nyc.zone_lookup', 'zone', toUInt64(zone_id)) AS zone, dictGetOrNull('nyc.zone_lookup', 'borough', toUInt64(zone_id)) AS borough, trips, round(total_miles / nullIf(known_distances, 0), 2) AS avg_miles, amount_cents / 100 AS total_usd FROM nyc.trip_hourly WHERE hour_start >= $__fromTime_ms AND hour_start + INTERVAL 1 HOUR <= $__toTime_ms ORDER BY hour_start DESC, trips DESC, zone_id LIMIT 200"
         }
       ]
