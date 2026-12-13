@@ -15,6 +15,11 @@ ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(event_time)
 ORDER BY (event_time, trip_id);
 
+ALTER TABLE nyc.trip_events
+    ADD COLUMN IF NOT EXISTS passenger_count Nullable(UInt8),
+    ADD COLUMN IF NOT EXISTS payment_type Nullable(UInt8),
+    ADD COLUMN IF NOT EXISTS tip_amount_cents Nullable(Int64);
+
 CREATE TABLE IF NOT EXISTS nyc.trips_completed_1m
 (
     window_start DateTime64(3, 'UTC'),

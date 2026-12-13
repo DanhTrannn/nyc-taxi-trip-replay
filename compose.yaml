@@ -37,9 +37,13 @@ services:
         jobmanager.rpc.address: jobmanager
         parallelism.default: 1
         python.state.cache-size: 0
+        python.execution-mode: ${NYC_PYTHON_EXECUTION_MODE:-process}
+        state.backend.type: ${NYC_STATE_BACKEND:-hashmap}
         python.client.executable: /opt/pyflink/venv/bin/python3
         python.executable: /opt/pyflink/venv/bin/python3
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      NYC_FUTURE_SKEW_SECONDS: ${NYC_FUTURE_SKEW_SECONDS:-15}
+      NYC_DEDUP_TTL_SECONDS: ${NYC_DEDUP_TTL_SECONDS:-86400}
     volumes:
       - ./pyflink-job:/opt/flink/local-job:ro
       - flink-checkpoints:/opt/flink/checkpoints
@@ -83,7 +87,7 @@ services:
         condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_TOPIC: ${KAFKA_TOPIC:-nyc-trips-v1}
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-nyc-trips-v2}
     volumes:
       - ./data:/data:ro
       - taxi-replay-state:/state

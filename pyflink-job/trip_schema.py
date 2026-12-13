@@ -3,7 +3,7 @@ import json
 import math
 import re
 
-TRIP_FIELDS = {
+LEGACY_TRIP_FIELDS = {
     "trip_id",
     "pickup_time",
     "event_time",
@@ -13,6 +13,8 @@ TRIP_FIELDS = {
     "trip_distance",
     "total_amount_cents",
 }
+TRIP_DIMENSIONS = {"passenger_count", "payment_type", "tip_amount_cents"}
+TRIP_FIELDS = LEGACY_TRIP_FIELDS | TRIP_DIMENSIONS
 TRIP_ID = re.compile(r"[0-9a-f]{64}_[0-9]{1,20}")
 UTC_MILLISECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 
@@ -42,7 +44,11 @@ def read_timestamp(value):
 def parse_trip(raw):
     try:
         row = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_json_constant)
-        if not isinstance(row, dict) or row.keys() != TRIP_FIELDS:
+        if not isinstance(row, dict):
+            return None
+        if row.keys() == LEGACY_TRIP_FIELDS:
+            row.update(dict.fromkeys(TRIP_DIMENSIONS))
+        elif row.keys() != TRIP_FIELDS:
             return None
         if not isinstance(row["trip_id"], str) or not TRIP_ID.fullmatch(row["trip_id"]):
             return None
@@ -64,9 +70,14 @@ def parse_trip(raw):
             type(distance) not in (int, float) or not math.isfinite(distance) or distance < 0
         ):
             return None
-        amount = row["total_amount_cents"]
-        if amount is not None and (type(amount) is not int or not -(2**63) <= amount < 2**63):
-            return None
+        for name in ("passenger_count", "payment_type"):
+            value = row[name]
+            if value is not None and (type(value) is not int or not 0 <= value <= 255):
+                return None
+        for name in ("total_amount_cents", "tip_amount_cents"):
+            value = row[name]
+            if value is not None and (type(value) is not int or not -(2**63) <= value < 2**63):
+                return None
         return {
             **row,
             "pickup_time": pickup.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],

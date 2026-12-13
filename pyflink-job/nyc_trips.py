@@ -15,6 +15,7 @@ from trip_schema import parse_trip
 from trip_operators import (
     LATE,
     MIN_WATERMARK,
+    BatchRows,
     CountTrips,
     CountLate,
     Deduplicate,
@@ -26,6 +27,9 @@ from clickhouse_sink import WriteTripRows, add_discarding_sink
 
 
 class ParseTrips(ProcessFunction):
+    def __init__(self, future_skew_seconds):
+        self.future_skew_ms = future_skew_seconds * 1000
+
     def open(self, runtime_context):
         counters = runtime_context.get_metrics_group()
         self.invalid = counters.counter("invalid_events")
@@ -36,7 +40,7 @@ class ParseTrips(ProcessFunction):
         kafka_time = context.timestamp()
         if trip is None or kafka_time is None or kafka_time < 0:
             self.invalid.inc()
-        elif trip["event_time_ms"] > kafka_time + 15_000:
+        elif trip["event_time_ms"] > kafka_time + self.future_skew_ms:
             self.future.inc()
         else:
             yield trip
@@ -57,7 +61,15 @@ def main():
     parser.add_argument("--checkpoint", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--bounded", action="store_true")
     parser.add_argument("--finalized-through", type=int, default=MIN_WATERMARK)
+    parser.add_argument(
+        "--future-skew-seconds", type=int, default=os.environ.get("NYC_FUTURE_SKEW_SECONDS", "15")
+    )
+    parser.add_argument(
+        "--dedup-ttl-seconds", type=int, default=os.environ.get("NYC_DEDUP_TTL_SECONDS", "86400")
+    )
     args = parser.parse_args()
+    if args.future_skew_seconds < 0 or args.dedup_ttl_seconds <= 0:
+        parser.error("future skew must be nonnegative and deduplication TTL must be positive")
     env = StreamExecutionEnvironment.get_execution_environment()
     if args.checkpoint and not args.bounded:
         configure_checkpoints(env)
@@ -75,11 +87,11 @@ def main():
         f"nyc-source:{args.topic}"
     )
     trips = (
-        raw.process(ParseTrips())
+        raw.process(ParseTrips(args.future_skew_seconds))
         .name("parse-trips")
         .uid("parse-trips")
         .key_by(lambda trip: trip["trip_id"], Types.STRING())
-        .process(Deduplicate())
+        .process(Deduplicate(args.dedup_ttl_seconds))
         .name("deduplicate-trips")
         .uid("deduplicate-trips")
         .assign_timestamps_and_watermarks(
@@ -89,7 +101,13 @@ def main():
         )
         .uid("nyc-event-time")
     )
-    details = trips.map(WriteTripRows("trip_events"), Types.PICKLED_BYTE_ARRAY())
+    detail_batches = (
+        trips.key_by(lambda _: "nyc", Types.STRING())
+        .process(BatchRows())
+        .name("batch-trip-events")
+        .uid("nyc-batch-trip-events")
+    )
+    details = detail_batches.map(WriteTripRows("trip_events"), Types.PICKLED_BYTE_ARRAY())
     details.name("write-trip-events").uid("write-trip-events")
     add_discarding_sink(details, "clickhouse-trip-events").set_parallelism(1)
     protected = (
@@ -107,7 +125,13 @@ def main():
         .name("finalized-minute-kpi")
         .uid("nyc-finalized-minute-kpi")
     )
-    rows = counts.map(WriteTripRows("trips_completed_1m"), Types.PICKLED_BYTE_ARRAY())
+    minute_batches = (
+        counts.key_by(lambda _: "nyc", Types.STRING())
+        .process(BatchRows())
+        .name("batch-trip-minutes")
+        .uid("nyc-batch-trip-minutes")
+    )
+    rows = minute_batches.map(WriteTripRows("trips_completed_1m"), Types.PICKLED_BYTE_ARRAY())
     rows.name("write-trip-minutes").uid("write-trip-minutes")
     add_discarding_sink(rows, "clickhouse-trip-minutes").set_parallelism(1)
     late = counts.get_side_output(LATE).process(CountLate()).name("nyc-late").uid("nyc-late")
