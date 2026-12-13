@@ -15,16 +15,19 @@ from pyflink.datastream.functions import MapFunction
 from pyflink.java_gateway import get_gateway
 
 from http_insert import insert_with_retry
+from nyc_schema import TRIP_FIELDS
 from schema import FIELDS
 
 OUTPUT_TOPICS = {
     "wiki_events": "wiki-output-events",
     "wiki_metrics_1m": "wiki-output-minutes",
 }
+NYC_TABLES = {"trip_events", "trips_completed_1m"}
 
 
 def encode_row(value: dict, table: str) -> str:
-    row = {key: value[key] for key in FIELDS} if table == "wiki_events" else value
+    fields = FIELDS if table == "wiki_events" else TRIP_FIELDS if table == "trip_events" else value
+    row = {key: value[key] for key in fields}
     return json.dumps(row, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -52,11 +55,12 @@ def add_kafka_output(stream, table: str, bootstrap: str, input_topic: str) -> No
 
 class WriteRows(MapFunction):
     def __init__(self, table, database="wiki"):
-        if table not in OUTPUT_TOPICS:
+        if table not in OUTPUT_TOPICS and table not in NYC_TABLES:
             raise ValueError("unknown ClickHouse table")
         self.table = table
         self.database = database
-        self.protect_kpi = database == "wiki" and table == "wiki_metrics_1m"
+        self.protect_wiki = database == "wiki" and table == "wiki_metrics_1m"
+        self.protect_nyc = database == "nyc" and table == "trips_completed_1m"
 
     def open(self, runtime_context):
         base_url = os.environ["CLICKHOUSE_URL"].rstrip("/")
@@ -66,13 +70,19 @@ class WriteRows(MapFunction):
         credentials = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
         self.headers = {"Authorization": f"Basic {credentials}", "Content-Type": "application/json"}
         insert = f"INSERT INTO {self.database}.{self.table}"
-        if self.protect_kpi:
+        if self.protect_wiki:
             insert += (
                 " SELECT {incoming_wiki:String}, toDateTime64({incoming_minute:String}, 3, 'UTC'), "
                 "{incoming_count:UInt64} "
                 "WHERE NOT EXISTS (SELECT 1 FROM wiki.wiki_metrics_1m "
                 "WHERE wiki = {incoming_wiki:String} "
                 "AND window_start = toDateTime64({incoming_minute:String}, 3, 'UTC'))"
+            )
+        elif self.protect_nyc:
+            insert += (
+                " SELECT toDateTime64({incoming_minute:String}, 3, 'UTC'), {incoming_count:UInt64} "
+                "WHERE NOT EXISTS (SELECT 1 FROM nyc.trips_completed_1m "
+                "WHERE window_start = toDateTime64({incoming_minute:String}, 3, 'UTC'))"
             )
         else:
             insert += " FORMAT JSONEachRow"
@@ -84,14 +94,15 @@ class WriteRows(MapFunction):
 
     def map(self, value):
         url = self.url
-        if self.protect_kpi:
-            url += "&" + urlencode(
-                {
-                    "param_incoming_wiki": value["wiki"],
-                    "param_incoming_minute": value["window_start"],
-                    "param_incoming_count": value["edit_count"],
-                }
-            )
+        if self.protect_wiki or self.protect_nyc:
+            params = {"param_incoming_minute": value["window_start"]}
+            if self.protect_wiki:
+                params.update(
+                    param_incoming_wiki=value["wiki"], param_incoming_count=value["edit_count"]
+                )
+            else:
+                params["param_incoming_count"] = value["trip_count"]
+            url += "&" + urlencode(params)
             payload = b""
         else:
             payload = (encode_row(value, self.table) + "\n").encode()

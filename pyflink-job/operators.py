@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 
-from pyflink.common import Types
+from pyflink.common import Configuration, Types
 from pyflink.common.time import Time
 from pyflink.common.watermark_strategy import TimestampAssigner
+from pyflink.datastream.checkpointing_mode import CheckpointingMode
 from pyflink.datastream.functions import (
     AggregateFunction,
     KeyedProcessFunction,
@@ -17,6 +18,20 @@ from schema import is_future_event, parse_event
 LATE = OutputTag("late-events", Types.PICKLED_BYTE_ARRAY())
 MINUTE_MS = 60_000
 MIN_WATERMARK = -(2**63)
+
+
+def configure_checkpoints(env):
+    config = Configuration()
+    config.set_string("restart-strategy.type", "exponential-delay")
+    config.set_string("restart-strategy.exponential-delay.initial-backoff", "5 s")
+    config.set_string("restart-strategy.exponential-delay.max-backoff", "1 min")
+    config.set_string("restart-strategy.exponential-delay.reset-backoff-threshold", "10 min")
+    config.set_integer("restart-strategy.exponential-delay.attempts-before-reset-backoff", 8)
+    env.configure(config)
+    env.enable_checkpointing(5000)
+    checkpoint = env.get_checkpoint_config()
+    checkpoint.set_checkpointing_mode(CheckpointingMode.EXACTLY_ONCE)
+    checkpoint.set_checkpoint_storage_dir("file:///opt/flink/checkpoints")
 
 
 class ParseEvents(ProcessFunction):

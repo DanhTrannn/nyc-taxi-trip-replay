@@ -1,3 +1,5 @@
+name: nyc-taxi-replay
+
 services:
   kafka:
     image: apache/kafka:3.8.0
@@ -82,12 +84,23 @@ services:
         condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-nyc-trips-v1}
+    volumes:
+      - ./data:/data:ro
+      - taxi-replay-state:/state
+
+  wiki-producer:
+    extends:
+      service: producer
+    profiles: [wiki-producer]
+    entrypoint: ["python", "/app/producer.py"]
+    environment:
       KAFKA_TOPIC: ${KAFKA_TOPIC:-wiki-events}
       WIKIMEDIA_CONTACT: ${WIKIMEDIA_CONTACT:-}
 
   producer-service:
     extends:
-      service: producer
+      service: wiki-producer
     profiles: [producer-service]
     command: ["--cursor-file", "/var/lib/wiki-producer/cursor.json"]
     restart: "on-failure:5"
@@ -122,6 +135,7 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
       GRAFANA_CLICKHOUSE_PASSWORD: ${GRAFANA_CLICKHOUSE_PASSWORD:-}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/nyc-trips.json
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -138,6 +152,7 @@ volumes:
   clickhouse-data:
   flink-checkpoints:
   producer-cursor:
+  taxi-replay-state:
 
 secrets:
   pyflink_clickhouse_password:

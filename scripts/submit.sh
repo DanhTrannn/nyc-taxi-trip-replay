@@ -11,6 +11,8 @@ savepoint=
 replay_db=
 checkpoint=--checkpoint
 kafka_output=
+pipeline=nyc
+bounded=
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -25,8 +27,11 @@ while [ "$#" -gt 0 ]; do
       ;;
     --no-checkpoint) checkpoint=--no-checkpoint; shift ;;
     --kafka-output) kafka_output=--kafka-output; shift ;;
+    --wiki) pipeline=wiki; shift ;;
+    --bounded) bounded=--bounded; shift ;;
     -h|--help)
-      printf '%s\n' 'Usage: ./scripts/submit.sh --topic NAME [--no-checkpoint] [--savepoint PATH | --replay-db DATABASE] [--kafka-output]'
+      printf '%s\n' 'Usage: ./scripts/submit.sh --topic NAME [--bounded | --savepoint PATH] [--no-checkpoint]' \
+        '       ./scripts/submit.sh --wiki --topic NAME [--savepoint PATH | --replay-db DATABASE] [--kafka-output]'
       exit 0
       ;;
     *) fail "Unknown option: $1 (see --help)" ;;
@@ -37,6 +42,10 @@ case "$topic" in
   ''|.|..|*[!a-zA-Z0-9._-]*) fail '--topic must be a valid non-empty Kafka topic name' ;;
 esac
 [ "${#topic}" -le 249 ] || fail '--topic exceeds Kafka’s 249-character limit'
+[ -z "$bounded" ] || { [ "$pipeline" = nyc ] && [ -z "$savepoint" ]; } ||
+  fail '--bounded requires the NYC job without a savepoint'
+[ "$pipeline" = wiki ] || { [ -z "$replay_db" ] && [ -z "$kafka_output" ]; } ||
+  fail '--replay-db and --kafka-output require --wiki'
 [ -z "$replay_db" ] || [ -z "$savepoint" ] || fail 'A replay cannot restore a savepoint'
 if [ -n "$kafka_output" ]; then
   [ -z "$replay_db" ] && [ "$checkpoint" = --checkpoint ] ||
@@ -74,22 +83,33 @@ clickhouse_query() {
 }
 
 job_dir=/opt/flink/local-job
-python_files="$job_dir/schema.py,$job_dir/operators.py,$job_dir/sink.py,$job_dir/http_insert.py"
+python_files="$job_dir/schema.py,$job_dir/nyc_schema.py,$job_dir/operators.py"
+python_files="$python_files,$job_dir/sink.py,$job_dir/http_insert.py"
 if [ -n "$replay_db" ]; then
   python3 clickhouse/replay.py prepare "$replay_db" --topic "$topic"
   exec docker compose exec -T jobmanager flink run -d -py "$job_dir/wiki_edits.py" \
     -pyfs "$python_files" --topic "$topic" --replay-database "$replay_db"
 fi
 
-database=wiki
-if [ -n "$kafka_output" ]; then database=wiki_kafka; fi
+if [ "$pipeline" = nyc ]; then
+  job=nyc_trips.py
+  database=nyc
+  tables='trip_events trips_completed_1m'
+  metrics_table=trips_completed_1m
+else
+  job=wiki_edits.py
+  database=wiki
+  if [ -n "$kafka_output" ]; then database=wiki_kafka; fi
+  tables='wiki_events wiki_metrics_1m'
+  metrics_table=wiki_metrics_1m
+fi
 if [ -z "$savepoint" ]; then
-  for table in wiki_events wiki_metrics_1m; do
+  for table in $tables; do
     exists=$(clickhouse_query "EXISTS TABLE $database.$table")
     if [ "$exists" = 1 ]; then
       first_row=$(clickhouse_query "SELECT 1 FROM $database.$table LIMIT 1")
       [ -z "$first_row" ] ||
-        fail "Live destination $database already has data. Restore a savepoint or submit an isolated replay."
+        fail "Destination $database already has data. Restore a savepoint or use a fresh Compose project."
     fi
   done
 fi
@@ -101,18 +121,19 @@ if [ -n "$kafka_output" ]; then
     test -r /opt/wiki/kafka-output.sql || { echo "Refresh the stack with make up first." >&2; exit 2; }
     clickhouse-client --multiquery < /opt/wiki/kafka-output.sql
   '
-else
+elif [ "$pipeline" = wiki ]; then
   clickhouse_query 'GRANT SELECT(wiki, window_start) ON wiki.wiki_metrics_1m TO flink_writer'
 fi
 kafka_topics --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
 
 set --
 if [ -n "$kafka_output" ]; then set -- "$kafka_output"; fi
+if [ -n "$bounded" ]; then set -- "$@" "$bounded"; fi
 if [ -n "$savepoint" ]; then
   finalized_through=$(clickhouse_query \
-    "SELECT toUnixTimestamp64Milli(max(window_start)) + 59999 FROM $database.wiki_metrics_1m HAVING count() > 0")
+    "SELECT toUnixTimestamp64Milli(max(window_start)) + 59999 FROM $database.$metrics_table HAVING count() > 0")
   if [ -n "$finalized_through" ]; then set -- "$@" --finalized-through "$finalized_through"; fi
 fi
-set -- -py "$job_dir/wiki_edits.py" -pyfs "$python_files" --topic "$topic" "$checkpoint" "$@"
+set -- -py "$job_dir/$job" -pyfs "$python_files" --topic "$topic" "$checkpoint" "$@"
 if [ -n "$savepoint" ]; then set -- -s "$savepoint" "$@"; fi
 exec docker compose exec -T jobmanager flink run -d "$@"

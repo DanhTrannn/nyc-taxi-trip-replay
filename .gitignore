@@ -18,6 +18,7 @@ __pycache__/
 /tests/*.py
 /tests/*.sh
 /fixtures/
+/data/
 /evidence/
 /LEARNING_TRACKER.md
 

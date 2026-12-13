@@ -1,0 +1,67 @@
+from datetime import datetime, timedelta, timezone
+import json
+import math
+import re
+
+from schema import reject_json_constant, unique_object
+
+TRIP_FIELDS = {
+    "trip_id",
+    "pickup_time",
+    "event_time",
+    "pickup_zone_id",
+    "dropoff_zone_id",
+    "duration_seconds",
+    "trip_distance",
+    "total_amount_cents",
+}
+TRIP_ID = re.compile(r"[0-9a-f]{64}_[0-9]{1,20}")
+UTC_MILLISECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
+
+
+def read_timestamp(value):
+    if not isinstance(value, str) or not UTC_MILLISECOND.fullmatch(value):
+        raise ValueError("expected a UTC timestamp with three fractional digits")
+    parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    if not 1900 <= parsed.year < 2300:
+        raise ValueError("timestamp outside the ClickHouse range")
+    return parsed
+
+
+def parse_trip(raw):
+    try:
+        row = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_json_constant)
+        if not isinstance(row, dict) or row.keys() != TRIP_FIELDS:
+            return None
+        if not isinstance(row["trip_id"], str) or not TRIP_ID.fullmatch(row["trip_id"]):
+            return None
+        pickup = read_timestamp(row["pickup_time"])
+        event = read_timestamp(row["event_time"])
+        duration = row["duration_seconds"]
+        if (
+            pickup > event
+            or type(duration) is not int
+            or not 0 <= duration < 2**32
+            or duration != (event - pickup) // timedelta(seconds=1)
+        ):
+            return None
+        for zone in (row["pickup_zone_id"], row["dropoff_zone_id"]):
+            if zone is not None and (type(zone) is not int or not 1 <= zone <= 65535):
+                return None
+        distance = row["trip_distance"]
+        if distance is not None and (
+            type(distance) not in (int, float) or not math.isfinite(distance) or distance < 0
+        ):
+            return None
+        amount = row["total_amount_cents"]
+        if amount is not None and (type(amount) is not int or not -(2**63) <= amount < 2**63):
+            return None
+        return {
+            **row,
+            "pickup_time": pickup.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "event_time": event.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "event_time_ms": (event - datetime(1970, 1, 1, tzinfo=timezone.utc))
+            // timedelta(milliseconds=1),
+        }
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        return None

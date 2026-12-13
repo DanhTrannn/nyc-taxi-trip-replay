@@ -3,12 +3,11 @@ import argparse
 import os
 import re
 
-from pyflink.common import Configuration, Types
+from pyflink.common import Types
 from pyflink.common.serialization import SimpleStringSchema
 from pyflink.common.time import Duration, Time
 from pyflink.common.watermark_strategy import WatermarkStrategy
 from pyflink.datastream import StreamExecutionEnvironment
-from pyflink.datastream.checkpointing_mode import CheckpointingMode
 from pyflink.datastream.connectors.kafka import KafkaOffsetsInitializer, KafkaSource
 from pyflink.datastream.window import TumblingEventTimeWindows
 
@@ -23,6 +22,7 @@ from operators import (
     ParseEvents,
     ProtectFinalizedMinutes,
     ScopeFilter,
+    configure_checkpoints,
 )
 from sink import OUTPUT_TOPICS, WriteRows, add_discarding_sink, add_kafka_output
 
@@ -70,17 +70,7 @@ def main() -> None:
         source.set_bounded(KafkaOffsetsInitializer.latest())
     env = StreamExecutionEnvironment.get_execution_environment()
     if args.checkpoint and replay is None:
-        config = Configuration()
-        config.set_string("restart-strategy.type", "exponential-delay")
-        config.set_string("restart-strategy.exponential-delay.initial-backoff", "5 s")
-        config.set_string("restart-strategy.exponential-delay.max-backoff", "1 min")
-        config.set_string("restart-strategy.exponential-delay.reset-backoff-threshold", "10 min")
-        config.set_integer("restart-strategy.exponential-delay.attempts-before-reset-backoff", 8)
-        env.configure(config)
-        env.enable_checkpointing(5000)
-        checkpoint_config = env.get_checkpoint_config()
-        checkpoint_config.set_checkpointing_mode(CheckpointingMode.EXACTLY_ONCE)
-        checkpoint_config.set_checkpoint_storage_dir("file:///opt/flink/checkpoints")
+        configure_checkpoints(env)
     source_uid = f"kafka-events:{topic}" if replay is None else f"kafka-events:{database}:{topic}"
     raw = env.from_source(source.build(), WatermarkStrategy.no_watermarks(), "kafka-events").uid(
         source_uid
